@@ -226,8 +226,12 @@ FORBIDDEN_BEFORE_THE_LIST = (
 #: ``kiro_crew.lesson_tiers``, which ``validation_parts.input_bounds`` reads so a relayed list
 #: loads none of the lesson-validation chain. ``lesson_validation`` imports the leaf, so the
 #: module count rose by that one file and nothing new loads. The other servers had room.
+#: Raised by 1 for ``mcp-core`` (526 to 527): the line-cap split of
+#: ``browser_harness.ops`` moved the walker-source assembly into
+#: ``browser_harness.ops_walker``, which ``ops`` imports; the module count rose by that
+#: one file and nothing new loads.
 PACKAGE_MODULE_CEILING = {
-    "mcp-core": 526,
+    "mcp-core": 527,
     "mcp-cron": 387,
     "mcp-guide": 381,
     "mcp-mate": 385,
