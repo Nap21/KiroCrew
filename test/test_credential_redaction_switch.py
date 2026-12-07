@@ -266,9 +266,10 @@ class TestSwitchedOffOutsideOwnerView:
             for f in pkg.rglob("*.py")
             if "/tests/" not in f.as_posix() and needle.search(f.read_text(encoding="utf-8"))
         }
+        # The file viewer opens no scope: the owner with the switch OFF gets no pass at
+        # all (``_file_view_redactor`` answers None), so no viewer file is listed.
         assert files == {
-            "src/kiro_crew/dashboard/file_api/editor.py",  # api_file_read + api_file_diff, owner only
-            "src/kiro_crew/dashboard/handlers/files.py",  # the facade binds the editor's redactor
+            "src/kiro_crew/dashboard/handlers/files.py",  # the facade still binds the name
             "src/kiro_crew/platform/context.py",
             "src/kiro_crew/security/redaction.py",
             "src/kiro_crew/security/redaction_switch.py",
@@ -306,15 +307,24 @@ class TestSwitchedOffOutsideOwnerView:
         its frame."""
         import inspect
 
+        from kiro_crew.dashboard.file_diff import handlers as file_diff_handlers
         from kiro_crew.dashboard.handlers import files as files_handlers
 
         helper = inspect.getsource(files_handlers._owner_view_bypasses_credential_pass)
         assert "owner_view_for_request(request)" in helper
         assert "asyncio.to_thread(redaction_switch.read_state)" in helper
-        for fn in (files_handlers.api_file_read, files_handlers.api_file_diff):
+        verdict = inspect.getsource(files_handlers._file_view_redactor)
+        assert "await _owner_view_bypasses_credential_pass(request)" in verdict
+        assert "return redact" in verdict
+        for fn in (
+            files_handlers.api_file_read,
+            files_handlers.api_file_diff,
+            file_diff_handlers.api_file_diff_summary,
+            file_diff_handlers._page_entry,
+        ):
             src = inspect.getsource(fn)
-            assert "_owner_view_bypasses_credential_pass(request)" in src
-            assert "redact_owner_view_via_context(" in src
+            assert "_file_view_redactor(request)" in src
+            assert "redact_owner_view_via_context" not in src
         watch = inspect.getsource(files_handlers.api_file_watch)
         assert "redact_owner_view_via_context" not in watch
         assert "owner_view" not in watch
@@ -332,8 +342,8 @@ class TestSwitchedOffOutsideOwnerView:
         assert "redact_owner_view_via_context" not in inspect.getsource(
             files_handlers._gate_upload_file
         )
-        assert "redact_owner_view_via_context" in inspect.getsource(files_handlers.api_file_read)
-        assert "redact_owner_view_via_context" in inspect.getsource(files_handlers.api_file_diff)
+        assert "_file_view_redactor(request)" in inspect.getsource(files_handlers.api_file_read)
+        assert "_file_view_redactor(request)" in inspect.getsource(files_handlers.api_file_diff)
 
     @pytest.mark.asyncio
     async def test_read_and_diff_take_the_same_verdict(self, monkeypatch, _isolated_switch):

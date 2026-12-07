@@ -123,6 +123,15 @@ function Panel({ partial = 'truncated', content = capped, readOnly = true, liveW
   )
 }
 
+// Paged diff summaries (`fileDiffSummaryKey`) of this file against two bases, and of another file.
+const OWN_SUMMARY = ['file-diff-summary', '/repo/big.py', 'head', '', '']
+const OWN_SNAPSHOT_SUMMARY = ['file-diff-summary', '/repo/big.py', 'snapshot', 'chat-1', '']
+const OTHER_SUMMARY = ['file-diff-summary', '/repo/other.py', 'head', '', '']
+function seedSummaries() {
+  for (const key of [OWN_SUMMARY, OWN_SNAPSHOT_SUMMARY, OTHER_SUMMARY]) qc.setQueryData(key, { diff_id: 'd-old' })
+}
+const summaryStale = (key: unknown[]) => qc.getQueryState(key)?.isInvalidated ?? null
+
 /** The header's -N count, if any is drawn. */
 const removedCount = () => within(screen.getByTestId('tab')).queryByText(/^-\d+$/)?.textContent ?? null
 
@@ -247,6 +256,33 @@ describe('MarkdownPanel diff of a partial (capped) read', () => {
     await frame(capped)
     await waitFor(() => expect(screen.getByTestId('pierre-patch').getAttribute('data-value')).toBe(gitDiff))
     expect(removedCount()).toBe('-1')
+  })
+
+  it("marks the paged view's summaries of the file stale with the patch on a write past the cut", async () => {
+    vi.mocked(api.fileDiff).mockResolvedValue(clean)
+    render(<Panel liveWatch />)
+    await screen.findByText('No changes in this file')
+    await waitFor(() => expect(readsLanded).toBe(1))
+    await frame(capped) // connect-time frame: quiet
+    seedSummaries()
+    await frame(capped)
+    await waitFor(() => expect(api.fileDiff).toHaveBeenCalledTimes(2))
+    expect(summaryStale(OWN_SUMMARY)).toBe(true)
+    expect(summaryStale(OWN_SNAPSHOT_SUMMARY)).toBe(true)
+    expect(summaryStale(OTHER_SUMMARY)).toBe(false)
+  })
+
+  it("marks the paged view's summary stale when a watched read of a whole buffer finds new bytes", async () => {
+    readHeader = 'X-None' as typeof readHeader
+    readBody = 'one\n'
+    render(<Panel liveWatch partial={false} content="one\n" />)
+    await waitFor(() => expect(readsLanded).toBe(1))
+    seedSummaries()
+    readBody = 'one\ntwo\n'
+    await frame(readBody)
+    await waitFor(() => expect(readsLanded).toBe(2))
+    await waitFor(() => expect(summaryStale(OWN_SUMMARY)).toBe(true))
+    expect(summaryStale(OTHER_SUMMARY)).toBe(false)
   })
 
   it('fetches the patch again once a fetch that a second write past the cut overtook settles', async () => {

@@ -229,16 +229,20 @@ FORBIDDEN_BEFORE_THE_LIST = (
 #: Raised by 1 for ``mcp-core`` (526 to 527): ``ComputerUseConfig`` and its parse live in
 #: the new owner ``kiro_crew.config.sections_computer_use`` instead of
 #: ``config.integration_sections``, which the config facade imports with the other
-#: sections; the module count rose by that one file and nothing new loads. The other
-#: servers had room.
+#: sections; the module count rose by that one file and nothing new loads.
+#: Raised by 1 again for every server but ``mcp-panel``: the ``files`` config section
+#: (the file viewer's disk budgets) lives in the new owner
+#: ``kiro_crew.config.sections_files``, which the config facade imports with its other
+#: section owners; the module count rose by that one file, which imports only config
+#: helpers already loaded. ``mcp-panel`` had room.
 PACKAGE_MODULE_CEILING = {
-    "mcp-core": 527,
-    "mcp-cron": 387,
-    "mcp-guide": 381,
-    "mcp-mate": 385,
-    "mcp-work": 382,
+    "mcp-core": 528,
+    "mcp-cron": 388,
+    "mcp-guide": 382,
+    "mcp-mate": 386,
+    "mcp-work": 383,
     "mcp-panel": 457,
-    "mcp-dashboard": 384,
+    "mcp-dashboard": 385,
 }
 
 #: The modules that read the two live values in the spawn tools' descriptions. They are
