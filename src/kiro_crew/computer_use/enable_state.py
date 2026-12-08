@@ -39,6 +39,7 @@ from kiro_crew.computer_use.types import (
     STATE_FILE_NAME,
     STATE_KEY_DRIVER,
     STATE_KEY_ENABLED,
+    STATE_KEY_KEEP_SCREEN_AWAKE,
     PolicyConfig,
 )
 from kiro_crew.config import live as config_live
@@ -201,6 +202,17 @@ def driver_choice(state: "dict | None" = None) -> str:
     data = load_state() if state is None else state
     value = data.get(STATE_KEY_DRIVER)
     return value if value in DRIVER_CHOICES else DRIVER_AUTO
+
+
+def keep_screen_awake(state: "dict | None" = None) -> bool:
+    """Whether the owner turned on keeping the screen awake while Computer Use acts.
+
+    Kept in the keystone (not ``config.json``) because the hold also keeps the
+    screen saver and its lock from starting on macOS and Windows, which is the
+    owner's call, not the agent's. Only a real JSON ``true`` turns it on.
+    """
+    data = load_state() if state is None else state
+    return data.get(STATE_KEY_KEEP_SCREEN_AWAKE) is True
 
 
 def load_policy_config(state: "dict | None" = None) -> PolicyConfig:

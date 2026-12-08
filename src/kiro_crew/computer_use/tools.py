@@ -101,7 +101,16 @@ import time
 from dataclasses import replace
 from typing import Any, Mapping, Sequence
 
-from kiro_crew.computer_use import enable_state, gate, keymap, overlay, policy, render, service
+from kiro_crew.computer_use import (
+    display_awake,
+    enable_state,
+    gate,
+    keymap,
+    overlay,
+    policy,
+    render,
+    service,
+)
 from kiro_crew.computer_use.dispatch_pool import run_dispatch
 from kiro_crew.computer_use.types import (
     CLICK_METHOD_ACCESSIBILITY,
@@ -455,6 +464,7 @@ def _dispatch(
             REFUSAL_DISABLED, session_key=session_key, agent=agent, tool_name=tool_name
         )
     cfg = enable_state.load_policy_config(state)
+    keep_screen_awake = enable_state.keep_screen_awake(state)
 
     # (2) OS IDENTITY RESOLUTION — window list only, no tree walk, no pixels.
     target: "AppRef | None" = None
@@ -579,7 +589,19 @@ def _dispatch(
             agent=agent,
             app_label="" if target is None else target.label,
         )
-    return _run(tool_name, clean, svc, target, rec, cfg, session_key, agent, app, request)
+    return _run(
+        tool_name,
+        clean,
+        svc,
+        target,
+        rec,
+        cfg,
+        session_key,
+        agent,
+        app,
+        request,
+        keep_screen_awake=keep_screen_awake,
+    )
 
 
 def _run(
@@ -593,13 +615,20 @@ def _run(
     agent: str,
     app: str,
     request: "ClickRequest | DragRequest | None" = None,
+    *,
+    keep_screen_awake: bool = False,
 ) -> str:
     """Execute an authorized tool. Never reached before the gate has said yes."""
     if tool_name == TOOL_END_TURN:
         # Scoped to the calling session: a model ending ITS turn must not drop
         # another surface's live element indices.
         svc.end_turn(session_key=session_key)
+        display_awake.get_shared().release(session_key)
         return END_TURN_TEXT.format(tool=TOOL_GET_STATE)
+
+    if keep_screen_awake:
+        # The owner asked for the screen to stay on while the agent drives it.
+        display_awake.get_shared().hold(session_key)
 
     if tool_name == TOOL_LAUNCH_APP:
         # (5) THE FULL TARGET POLICY, before the process is created — ``policy.check_app``

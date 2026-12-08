@@ -421,6 +421,16 @@ export function ComputerUsePanel() {
             {cfg.platform === WINDOWS && (
               <p className="m-0 pb-2 text-[13px] text-muted">{i18nT('pages.settings.computerUsePanel.on_windows_keystrokes_take_your_keyboard_focus')}</p>
             )}
+            {/* Owner-only, default off: it also holds off the screen saver and its lock. */}
+            {/* no-config-key: keystone computer_use.json field, not a config path */}
+            <SettingsToggle
+              label={i18nT('pages.settings.computerUsePanel.keep_the_screen_awake_while_computer_use_runs')}
+              description={i18nT('pages.settings.computerUsePanel.keeps_the_display_on_while_the_agent_drives_your_summary')}
+              hint={i18nT('pages.settings.computerUsePanel.keeps_the_display_on_while_the_agent_drives_your')}
+              checked={cfg.keep_screen_awake}
+              onChange={v => save({ keep_screen_awake: v })}
+              disabled={busy}
+            />
             {/* Purely visual, and only where it can draw (macOS). */}
             {cfg.cursor_motion_supported && (
               <SettingsToggle
