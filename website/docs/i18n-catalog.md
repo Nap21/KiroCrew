@@ -102,7 +102,7 @@ Catalogs live in `src/i18n/locales/`:
 | `en-XA.json` | generated pseudolocale, dev-only. Not a language. |
 
 Shipped languages, ordered by global speaker count (which is also the picker
-order): `en`, `zh-CN`, `hi`, `es`, `fr`, `bn`, `pt`, `ru`, `de`, `ja`, `ko`, `it`.
+order): `en`, `zh-CN`, `hi`, `es`, `fr`, `bn`, `pt`, `ru`, `de`, `ja`, `tr`, `ko`, `it`.
 
 **Right-to-left languages (Arabic, Urdu) are intentionally not shipped.** The
 layout is built from physical-direction utilities (`pl-*`, `left-*`, `text-left`)
@@ -110,9 +110,13 @@ and unmirrored directional icons, so an RTL catalog would render correct text in
 visibly wrong shell. Adding one needs `dir="rtl"` plus a logical-property
 conversion (`ps-*`/`pe-*`, `start-*`/`end-*`) first, not just a catalog.
 
-Adding a language is a **data change**: four edits, no component or test changes.
+Adding a language is a **data change**: no component changes. A left-to-right
+language takes these edits, all in one commit:
 
-1. `locales/<tag>.json`, with the same key set as `en.json` plus `en.manual.json`.
+1. `locales/<tag>.json`, with the same key set as `en.json` plus `en.manual.json`,
+   produced through `scripts/i18n-shard.mjs` and `scripts/i18n-translate.mjs`
+   (`emit`, fill the shards, `verify`, `merge`) after its style guide
+   `src/i18n/style/<tag>.md` exists, so every rendered prompt carries it.
 2. One entry in `SUPPORTED_LANGUAGES` (`src/i18n/languages.ts`).
 3. One line in `AUTHORED_CATALOGS` (`src/i18n/catalogs.ts`, the module that owns
    every static catalog import; `src/i18n/all.ts` is the eager entry that registers
@@ -121,13 +125,26 @@ Adding a language is a **data change**: four edits, no component or test changes
 4. One line in `AUTHORED_LOADERS` (`src/i18n/lazy.ts`, the browser entry `main.tsx`
    boots through, which loads a catalog on demand), and the code in
    `CATALOG_CHUNK_BUDGETS` (`scripts/check-bundle-size.mjs`) for its chunk.
+5. The backend mirrors: `_UI_LANGUAGE_CATALOGS`
+   (`src/kiro_crew/context_assembly/output_contract.py`), the per-language labels
+   in `src/kiro_crew/dashboard_frame.py` (`_MISSING_LABELS`, `_STALE_LABELS`), and,
+   when the language is also a reply-language choice, `PREFERRED_LANGUAGES`
+   (`src/kiro_crew/config/sections_dashboard.py`) with the change-card values in
+   `src/kiro_crew/change_card_catalog_plans.py`. Each has a drift test that names it.
+6. The authored-catalog cap in `src/i18n/catalogParity.test.ts`; then
+   `npm run gen:ui` regenerates `src/kiro_crew/docs/ui-index.generated.json`.
+7. The per-locale test arrays that hold every shipped catalog to a sentence or
+   label check (`src/test/*WholeMessage*.i18n.test.ts`,
+   `src/test/SubagentProgressBar*.i18n.test.tsx` and their siblings; find them
+   with `git grep -n "'ja', *'ko'"`), and the shipped-language lists in this doc,
+   `docs/system-specs/modules/config.md` and `docs/ci/i18n-gates.md`.
 
 The parity tests generate their cases from `SUPPORTED_LANGUAGES` and read catalogs
 from the `CATALOGS` map in `src/i18n/catalogs.ts` (the map registration is fed
 from), so a new language automatically gets its
 key-parity, placeholder-preservation, and no-empty-value coverage, and
-`src/i18n/lazy.test.ts` pins `AUTHORED_LOADERS` against the same map. Miss one of the
-four edits and CI fails naming the gap; it cannot silently ship as English. There
+`src/i18n/lazy.test.ts` pins `AUTHORED_LOADERS` against the same map. Miss one of
+the edits and CI fails naming the gap; it cannot silently ship as English. There
 is **no allowlist**, so every language lands in the same commit. That is what makes
 each new language add marginal cost to every subsequent i18n change.
 

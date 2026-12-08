@@ -101,6 +101,14 @@ export default [
       // copy-free -- the module has no imports and no render path, and its
       // consumer `InstancesViewport.tsx` stays fully covered.
       'src/utils/panePortProbe.ts',
+      // The language registry: BCP-47 codes and each language's own endonym
+      // (`Türkçe`, `日本語`), which the picker shows the same in every UI
+      // language and which therefore never enters a catalog (`languages.ts` says
+      // why). Every string here is either a code or a deliberately untranslated
+      // name, so none is copy a catalog could hold. Stated as a false-negative
+      // class: copy added to this module will not be reported. Keep it
+      // registry-only; a sentence about languages belongs in the catalogs.
+      'src/i18n/languages.ts',
       // Pierre's shared render configuration: injected stylesheet text
       // (`unsafeCSS` templates of selectors, lengths and `var(--…)` references),
       // theme ids the library matches on, and an extension→grammar map. None of
