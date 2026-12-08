@@ -14,22 +14,32 @@ hook files: both are commands from a cloned folder. They run only when
    only. When kiro-cli later drops it, the hooks stop again.
 3. Otherwise off, which is every folder today.
 
+The same ``on`` is what lets a Claude session load the folder's own
+``.claude/settings.json`` and ``settings.local.json``
+(:mod:`kiro_crew.agent_sdk.claude_project_settings_gate`), bound to each file's bytes
+(:func:`claude_settings_consented`). kiro-cli's trust never counts there.
+
 The record is ``project_hooks_consent.json`` on the keystone floor
 (``config.loader_locations.project_hooks_consent_path``): neither the agent's file
 tools nor its sandboxed shell can write it. The writers are the owner-gated
 ``/api/project-hooks/consent`` handler (:func:`set_choice`) and the gateway's
-once-per-folder notice mark (:func:`mark_kiro_cli_notice_shown`), plus the
-gateway's one-time fingerprint of a saved ``on`` (:func:`crew_choice`). Every read
+once-per-folder notice mark (:func:`mark_kiro_cli_notice_shown`), the gateway's
+one-time fingerprint of a saved ``on`` (:func:`crew_choice`), and
+``kirocrew project-settings`` from the owner's own terminal, a second process. Each
+load-modify-write holds :func:`_store_lock`, a lock across processes. Every read
 fails soft to "no choice".
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
 import os
 import threading
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Any, NamedTuple
 
 from kiro_crew.config.loader_locations import project_hooks_consent_path
@@ -46,6 +56,49 @@ SOURCE_KIRO_CLI = "kiro_cli"
 _MAX_FOLDERS = 1000
 
 _LOCK = threading.Lock()
+#: Where on Windows the cross-process lock sits: past any byte the record holds, so
+#: a reader of the record is never refused (``platform_log_append`` does the same).
+_WIN_LOCK_OFFSET = 1 << 30
+
+
+@contextlib.contextmanager
+def _store_lock() -> Iterator[None]:
+    """Serialize a load-modify-write of the record across threads AND processes.
+
+    The gateway and ``kirocrew project-settings`` both write the record, so a thread
+    lock alone would let one write back a stale copy over the other's change (a
+    revocation included). The lock is taken on the record itself, which keeps its
+    inode (:func:`_write`), so no new file sits beside it. A missing record is
+    created empty, which reads as no choice, like a missing one; nothing is written
+    to it outside the lock. Raises ``OSError`` when the lock cannot be taken;
+    callers already treat that as a failed write.
+    """
+    import stat
+
+    from kiro_crew.platform_compat import file_lock, open_create_or_existing
+
+    with _LOCK:
+        path = project_hooks_consent_path()
+        flags = os.O_RDWR | getattr(os, "O_BINARY", 0)
+        flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+        fd = open_create_or_existing(path, flags, 0o600)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise OSError(f"refusing to lock {path.name}: not a single-link regular file")
+            with file_lock(fd, exclusive=True, win_offset=_WIN_LOCK_OFFSET):
+                yield
+        finally:
+            os.close(fd)
+
+
+#: The Claude Code settings files under ``<folder>/.claude`` a Claude session loads
+#: unprompted (setting sources ``project`` and ``local``). An ``on`` covers each one
+#: only with the bytes it held when the ``on`` was given
+#: (:func:`claude_settings_consented`); an ``on`` saved before this record kept
+#: those bytes covers none of them, so the owner is asked once.
+CLAUDE_SETTINGS_FILES = ("settings.json", "settings.local.json")
+_CLAUDE_PRINTS_KEY = "claude_settings_fingerprints"
 
 
 class StoreUnreadable(OSError):
@@ -81,6 +134,10 @@ class HooksChanged(Exception):
     """A Turn on was refused: the folder's hooks changed after the row it came from was drawn."""
 
 
+class ChoiceStale(Exception):
+    """A Turn on was refused: the folder's Claude settings changed since its row showed them."""
+
+
 def folder_key(folder: str | os.PathLike[str] | None) -> str | None:
     """The key a folder is stored under: its resolved path, case kept.
 
@@ -103,7 +160,7 @@ def folder_key(folder: str | os.PathLike[str] | None) -> str | None:
 def _load() -> dict[str, Any]:
     """The whole record, through the ONE reader every caller uses.
 
-    Only a missing file reads as empty (no Crew choice anywhere). Anything else
+    Only a missing or zero-byte file reads as empty (no Crew choice anywhere). Anything else
     that is not exactly the shape this module writes -- an unreadable file, bad
     UTF-8 or JSON, a non-object, a ``folders`` that is not an object of ``on`` /
     ``off``, a ``kiro_cli_notified`` that is not a list of strings -- raises
@@ -118,6 +175,9 @@ def _load() -> dict[str, Any]:
         return {}
     except (OSError, ValueError) as exc:
         raise StoreUnreadable(f"project-hooks consent store cannot be read: {exc}") from exc
+    if not text:
+        # :func:`_store_lock` creates a missing record empty.
+        return {}
     try:
         doc = json.loads(text)
     except ValueError as exc:
@@ -137,6 +197,14 @@ def _load() -> dict[str, Any]:
         isinstance(k, str) and _is_fingerprint(v) for k, v in prints.items()
     ):
         raise StoreUnreadable("project-hooks consent store has an unknown fingerprint entry")
+    claude = doc.get(_CLAUDE_PRINTS_KEY, {})
+    if not isinstance(claude, dict) or not all(
+        isinstance(k, str)
+        and isinstance(v, dict)
+        and all(n in CLAUDE_SETTINGS_FILES and _is_fingerprint(d) for n, d in v.items())
+        for k, v in claude.items()
+    ):
+        raise StoreUnreadable("project-hooks consent store has an unknown Claude settings entry")
     return doc
 
 
@@ -344,6 +412,22 @@ UNREADABLE = "unreadable"
 STALE = "stale"
 
 
+def _adopt_fingerprint(key: str, current: str) -> None:
+    """Record *current* for a saved ``on`` that has no fingerprint yet. Best effort:
+    re-read under :func:`_store_lock`, so a change another writer saved since the
+    caller's read (an ``off`` included) is kept, and any failure leaves it for the
+    next read."""
+    try:
+        with _store_lock():
+            doc = _load()
+            if doc.get("folders", {}).get(key) != ON or key in doc.get("hook_fingerprints", {}):
+                return
+            doc["hook_fingerprints"] = {**doc.get("hook_fingerprints", {}), key: current}
+            _write(doc)
+    except Exception:  # noqa: BLE001 - adopting is retried on the next read
+        logger.debug("could not record the project-hooks fingerprint", exc_info=True)
+
+
 def _crew_choice(key: str, seen: list[_Scanned] | None) -> str | None:
     """:func:`crew_choice` for a resolved *key*. A saved ``on`` leaves the scan it was
     checked against in *seen*, whether it matched or not, so a caller fires exactly
@@ -365,19 +449,18 @@ def _crew_choice(key: str, seen: list[_Scanned] | None) -> str | None:
                     seen[:] = [_INCOMPLETE]  # recorded, so a gating read still sees it
                 return STALE
             stored = doc.get("hook_fingerprints", {}).get(key)
-            if stored is None and _INCOMPLETE not in scanned:
-                # An ``on`` from before fingerprints was given to the agent files'
-                # hooks only, so it adopts those alone: a folder that also holds
-                # standalone hook files reads as STALE and asks again for them.
-                stored = _digest([s for s in scanned if not _is_hook_file(s)])
-                doc["hook_fingerprints"] = {**doc.get("hook_fingerprints", {}), key: stored}
-                try:
-                    _write(doc)
-                except OSError:
-                    logger.debug("could not record the project-hooks fingerprint", exc_info=True)
+            if stored == _KAS_UNSET:
+                # An ``on`` given to the Claude tier alone: no Crew choice for KAS.
+                return None
     except StoreUnreadable:
         logger.warning("project-hooks consent store is unreadable; project hooks stay off")
         return UNREADABLE
+    if stored is None and _INCOMPLETE not in scanned:
+        # An ``on`` from before fingerprints was given to the agent files' hooks
+        # only, so it adopts those alone: a folder that also holds standalone hook
+        # files reads as STALE and asks again for them.
+        stored = _digest([s for s in scanned if not _is_hook_file(s)])
+        _adopt_fingerprint(key, stored)
     if seen is not None:
         seen[:] = scanned
     if stored is None or stored != current:
@@ -389,7 +472,9 @@ def _crew_choice(key: str, seen: list[_Scanned] | None) -> str | None:
 def crew_choice(folder: str | os.PathLike[str] | None) -> str | None:
     """The owner's own choice for *folder*: ``"on"``, ``"off"``, ``None`` (no choice),
     :data:`UNREADABLE` when the record exists but cannot be read, or :data:`STALE`
-    when the ``on`` was given to other hooks than the folder declares now.
+    when the ``on`` was given to other hooks than the folder declares now. An ``on``
+    given to the Claude tier alone answers ``None`` here, or :data:`STALE` when KAS
+    was turned off before it.
 
     An ``on`` saved before fingerprints existed adopts the current one here, once,
     so an existing user is not asked again; if that save fails it stays ``on`` and
@@ -766,39 +851,156 @@ def _overwrite(fd: int, data: bytes) -> None:
     os.fsync(fd)
 
 
-def set_choice(folder: str | os.PathLike[str], enabled: bool, shown: str | None = None) -> str:
-    """Record the owner's ``on``/``off`` for *folder*; returns its key.
+def claude_settings_prints(key: str) -> dict[str, str]:
+    """The digest of each :data:`CLAUDE_SETTINGS_FILES` file *key* holds now.
 
-    *shown* is the :attr:`FolderGateState.fingerprint` of the scan the row was drawn
-    from: an ``on`` whose folder's hooks changed since raises :class:`HooksChanged`
-    and saves nothing. ``None`` turns on the folder's current hooks.
+    Read as Claude Code reads them (a link is followed), bounded
+    (``claude_project_settings_gate.settings_file_digest``; a large file is hashed in
+    chunks). An absent file, or one no digest can be taken of (not a regular file, or
+    over ``APPROVABLE_MAX_BYTES``), gets none, so no ``on`` covers it.
+    """
+    from kiro_crew.agent_sdk.claude_project_settings_gate import settings_file_digest
 
-    Raises ``ValueError`` for a folder that is not a directory, :class:`StoreFull`,
-    and ``OSError`` (:class:`StoreUnreadable` included) when the record cannot be read.
+    prints: dict[str, str] = {}
+    for name in CLAUDE_SETTINGS_FILES:
+        try:
+            digest = settings_file_digest(Path(key, ".claude", name))
+        except OSError:
+            # Absent, or a path this user cannot reach (Python 3.12 raises on the
+            # probe): no digest, so no yes covers it, and the rest still saves.
+            continue
+        if digest is not None:
+            prints[name] = digest
+    return prints
+
+
+def claude_settings_consented(
+    folder: str | os.PathLike[str] | None, name: str, digest: str
+) -> bool:
+    """Whether the owner's ``on`` for *folder* covers its ``.claude/<name>`` with *digest*.
+
+    Only the owner's own Crew choice counts, never kiro-cli's trust: that trust was
+    given to kiro-cli, not to Claude Code's settings. Fails closed: an unreadable
+    record, an ``off``, or an ``on`` given to other bytes answers False.
     """
     key = folder_key(folder)
     if key is None:
+        return False
+    try:
+        with _LOCK:
+            doc = _load()
+    except StoreUnreadable:
+        logger.warning(
+            "project-hooks consent store is unreadable; Claude project settings stay off"
+        )
+        return False
+    if doc.get("folders", {}).get(key) != ON:
+        return False
+    return bool(digest) and doc.get(_CLAUDE_PRINTS_KEY, {}).get(key, {}).get(name) == digest
+
+
+def _holds_claude_settings(key: str) -> bool:
+    """Whether a Claude session in *key* holds one of the folder's own settings files."""
+    from kiro_crew.agent_sdk.claude_project_settings_gate import folder_hold
+
+    return any(folder_key(f.folder) == key for f in folder_hold(key).files)
+
+
+#: ``set_choice``'s *tier*: a KAS folder agent's own hooks, or the folder's own
+#: Claude Code settings files.
+TIER_KAS = "kas"
+TIER_CLAUDE = "claude"
+
+#: The KAS fingerprints a Claude-only ``on`` records when KAS had no ``on``. No hook
+#: scan digests to either, so neither is ever a yes to the folder's hooks.
+#: :data:`_KAS_UNSET` keeps "no Crew choice" for KAS (kiro-cli's trust still
+#: decides); :data:`_KAS_OFF` keeps the owner's earlier KAS ``off`` (reads as
+#: :data:`STALE`, which is off).
+_KAS_UNSET = "0" * 64
+_KAS_OFF = "f" * 64
+
+
+def set_choice(
+    folder: str | os.PathLike[str],
+    enabled: bool,
+    tier: str | None = None,
+    *,
+    shown: str | None = None,
+    shown_claude_prints: dict[str, str] | None = None,
+) -> str:
+    """Record the owner's ``on``/``off`` for *folder*; returns its key.
+
+    An ``on`` covers what the folder holds now: for :data:`TIER_KAS` its hooks
+    (:func:`hooks_fingerprint`), for :data:`TIER_CLAUDE` the digest of each Claude
+    settings file (:func:`claude_settings_consented`), for ``None`` (the CLI's
+    ``allow``) both. A one-tier ``on`` keeps what the other tier was already given
+    and covers nothing new there. An ``off`` turns both off.
+
+    *shown* is the :attr:`FolderGateState.fingerprint` of the scan a KAS row was drawn
+    from: an ``on`` whose folder's hooks changed since raises :class:`HooksChanged`
+    and saves nothing. ``None`` turns on the folder's current hooks.
+
+    *shown_claude_prints* is what the row the owner clicked showed
+    (``{file name: digest}`` of the held files it listed): the ``on`` covers only those
+    files, and is refused with :class:`ChoiceStale` when one of them differs now.
+
+    Raises ``ValueError`` for a folder that is not a directory or an unknown tier,
+    :class:`StoreFull`, and ``OSError`` (:class:`StoreUnreadable` included) when the
+    record cannot be read.
+    """
+    if tier not in (None, TIER_KAS, TIER_CLAUDE):
+        raise ValueError("tier must be kas or claude")
+    key = folder_key(folder)
+    if key is None:
         raise ValueError("folder is not an existing directory")
-    with _LOCK:
+    # Read before the lock: the hold reads this record through ``_LOCK`` itself.
+    empty_row_on_held = (
+        enabled and tier != TIER_KAS and shown_claude_prints == {} and _holds_claude_settings(key)
+    )
+    with _store_lock():
         doc = _load()
         folders = dict(doc.get("folders", {}))
         if key not in folders and len(folders) >= _MAX_FOLDERS:
             # Never evict: a dropped Crew turn-off would hand the folder back to
             # kiro-cli's trust and start its hooks again.
             raise StoreFull("the project-hooks record holds the most folders it can")
+        before = folders.get(key)
+        was_on = before == ON
         folders[key] = ON if enabled else OFF
         doc["folders"] = folders
-        # The "on" covers the hooks the folder holds now (:func:`hooks_fingerprint`).
         prints = dict(doc.get("hook_fingerprints", {}))
+        claude = dict(doc.get(_CLAUDE_PRINTS_KEY, {}))
         if enabled:
-            # An incomplete scan is fingerprinted with its marker: the folder then
-            # reads as on but blocked until its files read again (and ask again).
-            prints[key] = hooks_fingerprint(key)
-            if shown is not None and shown != prints[key]:
-                raise HooksChanged("the folder's hooks changed after the row was drawn")
+            if tier != TIER_KAS:
+                current = claude_settings_prints(key)
+                if shown_claude_prints is None:
+                    claude[key] = current
+                elif empty_row_on_held or any(
+                    current.get(n) != d for n, d in shown_claude_prints.items()
+                ):
+                    # A row drawn with no digests (or other ones) never covers a
+                    # file the folder holds now: a new row shows what it would load.
+                    raise ChoiceStale("the folder's Claude settings changed since they were shown")
+                else:
+                    # Only the files the row showed: one it did not is held again
+                    # and gets its own row.
+                    kept = claude.get(key, {}) if was_on else {}
+                    claude[key] = {**kept, **shown_claude_prints}
+            elif not was_on:
+                claude[key] = {}
+            if tier != TIER_CLAUDE:
+                # An incomplete scan is fingerprinted with its marker: the folder then
+                # reads as on but blocked until its files read again (and ask again).
+                prints[key] = hooks_fingerprint(key)
+                if shown is not None and shown != prints[key]:
+                    raise HooksChanged("the folder's hooks changed after the row was drawn")
+            elif not was_on:
+                prints[key] = _KAS_OFF if before == OFF else _KAS_UNSET
         else:
             prints.pop(key, None)
+            claude.pop(key, None)
         doc["hook_fingerprints"] = prints
+        doc[_CLAUDE_PRINTS_KEY] = claude
         _write(doc)
     return key
 
@@ -813,7 +1015,7 @@ def mark_kiro_cli_notice_shown(folder: str | os.PathLike[str]) -> bool:
     if key is None:
         return False
     try:
-        with _LOCK:
+        with _store_lock():
             doc = _load()
             shown = list(doc.get("kiro_cli_notified", []))
             if key in shown:

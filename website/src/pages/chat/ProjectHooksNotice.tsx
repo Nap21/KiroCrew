@@ -8,7 +8,12 @@ import { useLanguageGeneration } from '../../i18n/useLanguageGeneration'
 import type { ChatMessage } from '../../types'
 import { reportForError, type ErrorReport } from '../../utils/errorReport'
 import NoticeCard from './NoticeCard'
-import { projectHookCommands, type ProjectHooksMeta } from './projectHooksNoticeMatch'
+import {
+  projectHookCommands,
+  projectHooksClaudePrints,
+  projectHooksTier,
+  type ProjectHooksMeta,
+} from './projectHooksNoticeMatch'
 
 /** How often a blocked card asks the gateway again whether the file reads now. */
 const BLOCKED_RECHECK_MS = 15_000
@@ -26,6 +31,8 @@ function refusalSentence(err: unknown): string {
       return i18nT('pages.chat.projectHooksNotice.err_folder')
     case 'project_hooks_consent_changed':
       return i18nT('pages.chat.projectHooksNotice.err_changed')
+    case 'project_hooks_consent_stale':
+      return i18nT('pages.chat.projectHooksNotice.err_stale')
     default:
       return i18nT('pages.chat.projectHooksNotice.err_other')
   }
@@ -104,6 +111,7 @@ function LiveProjectHooksNotice({ message, askAgent }: { message: ChatMessage; a
   const folder = String(meta.project_hooks_folder)
   const chat = typeof meta.project_hooks_chat === 'string' ? meta.project_hooks_chat : ''
   const fingerprint = typeof meta.project_hooks_fingerprint === 'string' ? meta.project_hooks_fingerprint : ''
+  const tier = projectHooksTier(meta)
   const startedOn = meta.project_hooks !== 'off'
   const savedText = typeof meta.project_hooks_saved_text === 'string' ? meta.project_hooks_saved_text : ''
   const onText = typeof meta.project_hooks_on_text === 'string' ? meta.project_hooks_on_text : ''
@@ -137,7 +145,7 @@ function LiveProjectHooksNotice({ message, askAgent }: { message: ChatMessage; a
   const readBack = useCallback(async () => {
     const mine = ++seq.current
     try {
-      const now = await api.getProjectHooksConsent(folder)
+      const now = await api.getProjectHooksConsent(folder, tier)
       if (mine !== seq.current) return
       setIsOn(now.enabled === true || now.blocked === true)
       setBlocked(now.blocked === true)
@@ -148,7 +156,7 @@ function LiveProjectHooksNotice({ message, askAgent }: { message: ChatMessage; a
       // Unread: the card keeps what it last knew, and says it could not check.
       setReadError({ report: reportForError(err) })
     }
-  }, [folder])
+  }, [folder, tier])
   useEffect(() => {
     void readBack()
   }, [readBack])
@@ -174,13 +182,16 @@ function LiveProjectHooksNotice({ message, askAgent }: { message: ChatMessage; a
     setError(null)
     try {
       // The row's own chat, so that chat does not repeat this click's result as a row.
-      // When the row carries its fingerprint, a Turn on names the hooks this row was
-      // drawn from, so it never turns on hooks that changed since.
-      await (enable && fingerprint
-        ? api.setProjectHooksConsent(folder, enable, chat || undefined, fingerprint)
-        : chat
-          ? api.setProjectHooksConsent(folder, enable, chat)
-          : api.setProjectHooksConsent(folder, enable))
+      const opts = {
+        ...(tier === 'claude' && enable ? { prints: projectHooksClaudePrints(meta) } : {}),
+        // A KAS Turn on names the hooks this row was drawn from, so it never turns on
+        // hooks that changed since.
+        ...(tier === 'kas' && enable && fingerprint ? { fingerprint } : {}),
+        ...(chat ? { chat } : {}),
+      }
+      await (Object.keys(opts).length
+        ? api.setProjectHooksConsent(folder, enable, tier, opts)
+        : api.setProjectHooksConsent(folder, enable, tier))
       setIsOn(enable)
       setState('saved')
       void readBack()

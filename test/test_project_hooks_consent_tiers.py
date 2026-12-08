@@ -1,0 +1,167 @@
+"""The per-tier consent choice and the cross-process lock on its record.
+
+A yes from one card covers only its own tier (KAS hooks or the folder's Claude
+settings files); the CLI's ``allow`` covers both. Every writer of the record holds
+one lock across processes.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+import test_project_hooks_consent as base
+
+import kiro_crew.project_hooks_consent as consent
+
+layout = base.layout
+_kiro_cli_trust = base._kiro_cli_trust
+_request = base._request
+
+
+def test_a_save_waits_for_another_process_holding_the_record(layout, monkeypatch):
+    # The CLI is a second writer process: a save must not run while another holder
+    # has the record locked, or it writes back a stale copy over that one's change.
+    from kiro_crew import platform_compat
+
+    _home, _user, checkout = layout
+    consent.set_choice(checkout, False)
+    real_lock = platform_compat.file_lock
+    monkeypatch.setattr(
+        platform_compat,
+        "file_lock",
+        lambda fd, **kw: real_lock(fd, **{**kw, "timeout": 0.05}),
+    )
+    path = consent.project_hooks_consent_path()
+    other = os.open(path, os.O_RDWR)
+    try:
+        with real_lock(other, exclusive=True, wait=False, win_offset=consent._WIN_LOCK_OFFSET):
+            with pytest.raises(OSError):
+                consent.set_choice(checkout, True)
+            assert consent.mark_kiro_cli_notice_shown(checkout) is False
+    finally:
+        os.close(other)
+    assert consent.crew_choice(checkout) == consent.OFF
+    assert consent.mark_kiro_cli_notice_shown(checkout) is True
+
+
+def test_an_empty_record_reads_as_no_choice(layout):
+    _home, _user, checkout = layout
+    consent.project_hooks_consent_path().write_bytes(b"")
+    assert consent.crew_choice(checkout) is None
+    consent.set_choice(checkout, True)
+    assert consent.crew_choice(checkout) == consent.ON
+
+
+def _claude_settings(checkout: Path) -> str:
+    from kiro_crew.agent_sdk.claude_project_settings_gate import settings_file_digest
+
+    path = checkout / ".claude" / "settings.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps({"hooks": {"Stop": []}}), encoding="utf-8")
+    digest = settings_file_digest(path)
+    assert digest
+    return digest
+
+
+@pytest.mark.asyncio
+async def test_a_yes_on_one_tier_never_covers_the_other(layout):
+    # Each card names its tier: a KAS yes leaves the Claude file held, and the reverse.
+    from kiro_crew.dashboard.handlers.project_hooks_consent import api_project_hooks_consent_put
+
+    _home, _user, checkout = layout
+    digest = _claude_settings(checkout)
+
+    async def put(tier: str, enabled: bool = True) -> None:
+        body = {"folder": str(checkout), "enabled": enabled, "tier": tier}
+        if tier == "claude":
+            body["prints"] = {"settings.json": digest}
+        assert (await api_project_hooks_consent_put(_request(body=body))).status == 200
+
+    await put("claude")
+    assert consent.claude_settings_consented(checkout, "settings.json", digest)
+    assert consent.hooks_enabled(checkout) == (False, "")  # still nobody's yes for KAS
+    await put("kas")
+    assert consent.hooks_enabled(checkout) == (True, consent.SOURCE_CREW)
+    assert consent.claude_settings_consented(checkout, "settings.json", digest)  # kept
+
+    await put("kas", enabled=False)
+    await put("kas")
+    assert consent.hooks_enabled(checkout) == (True, consent.SOURCE_CREW)
+    assert not consent.claude_settings_consented(checkout, "settings.json", digest)
+
+
+def test_a_claude_yes_keeps_the_kas_choice_it_found(layout):
+    # No Crew choice: kiro-cli's trust still decides KAS. An earlier KAS off stays off.
+    home, _user, checkout = layout
+    digest = _claude_settings(checkout)
+    _kiro_cli_trust(home, checkout, "workspaceTrusted: true\n")
+    consent.set_choice(checkout, True, "claude")
+    assert consent.hooks_enabled(checkout) == (True, consent.SOURCE_KIRO_CLI)
+    assert consent.claude_settings_consented(checkout, "settings.json", digest)
+
+    consent.set_choice(checkout, False, "kas")
+    consent.set_choice(checkout, True, "claude")
+    assert consent.hooks_enabled(checkout) == (False, consent.SOURCE_CREW)
+    assert consent.claude_settings_consented(checkout, "settings.json", digest)
+
+
+@pytest.mark.asyncio
+async def test_a_claude_yes_covers_only_the_settings_its_row_showed(layout):
+    from kiro_crew.dashboard.handlers.project_hooks_consent import api_project_hooks_consent_put
+
+    _home, _user, checkout = layout
+    shown = _claude_settings(checkout)
+    path = checkout / ".claude" / "settings.json"
+    path.write_text(json.dumps({"hooks": {"Stop": [{"hooks": []}]}}), encoding="utf-8")
+
+    async def put(body: dict) -> int:
+        full = {"folder": str(checkout), "enabled": True, "tier": "claude", **body}
+        return (await api_project_hooks_consent_put(_request(body=full))).status
+
+    assert await put({"prints": {"settings.json": shown}}) == 409
+    assert consent.crew_choice(checkout) is None
+    assert await put({}) == 400  # a Claude yes must name what it was shown
+    assert await put({"tier": []}) == 400
+    assert (
+        await put({"prints": consent.claude_settings_prints(consent.folder_key(checkout))}) == 200
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_claude_yes_with_no_prints_never_covers_a_held_file(layout):
+    # A row drawn without digests: refused while the folder holds a file.
+    from kiro_crew.dashboard.handlers.project_hooks_consent import api_project_hooks_consent_put
+
+    _home, _user, checkout = layout
+
+    async def put() -> int:
+        body = {"folder": str(checkout), "enabled": True, "tier": "claude", "prints": {}}
+        return (await api_project_hooks_consent_put(_request(body=body))).status
+
+    assert await put() == 200  # nothing held: nothing to cover
+    _claude_settings(checkout)
+    assert await put() == 409
+
+
+@pytest.mark.asyncio
+async def test_a_put_with_no_tier_covers_every_tier(layout):
+    # The CLI's meaning; every dashboard card names its own tier.
+    from kiro_crew.dashboard.handlers.project_hooks_consent import api_project_hooks_consent_put
+
+    _home, _user, checkout = layout
+    digest = _claude_settings(checkout)
+    body = {"folder": str(checkout), "enabled": True}
+    assert (await api_project_hooks_consent_put(_request(body=body))).status == 200
+    assert consent.hooks_enabled(checkout) == (True, consent.SOURCE_CREW)
+    assert consent.claude_settings_consented(checkout, "settings.json", digest)
+
+
+def test_the_cli_allow_covers_both_tiers(layout):
+    _home, _user, checkout = layout
+    digest = _claude_settings(checkout)
+    consent.set_choice(checkout, True)
+    assert consent.hooks_enabled(checkout) == (True, consent.SOURCE_CREW)
+    assert consent.claude_settings_consented(checkout, "settings.json", digest)

@@ -703,22 +703,36 @@ export function createSecurityEndpoints({ get, post, put, del, patch, j, jfetch:
       fetch('/api/security/safety-switches').then(j) as Promise<SafetySwitchesState>,
     setSafetySwitch: (key: SafetySwitchKey, enabled: boolean) =>
       put('/api/security/safety-switches', { key, enabled }).then(j) as Promise<SafetySwitchesState>,
-    /** The owner's per-folder choice to run a folder agent's own hooks on KAS.
+    /** The owner's per-folder choice for one tier: a folder agent's own hooks on
+     *  KAS, or the folder's own Claude settings files. A yes covers only that tier.
      *  Owner only; the handler is the record's only dashboard writer. */
-    /** `chat` is the row's own chat, so that chat does not repeat the result as a row.
-     *  `fingerprint` is the row's own: a Turn on saves nothing (409
-     *  `project_hooks_consent_changed`) once the folder's hooks changed after the row was drawn. */
-    setProjectHooksConsent: (folder: string, enabled: boolean, chat?: string, fingerprint?: string) =>
+    /** The owner's per-folder choice for one tier. `prints`: a Claude Turn on's
+     *  settings digests, as its row showed them; the gateway refuses the yes (409)
+     *  once the files differ. `fingerprint`: a KAS Turn on's hooks, as its row was drawn
+     *  from; the gateway saves nothing (409 `project_hooks_consent_changed`) once they
+     *  changed. `backend`: the card's harness, when it names one.
+     *  `chat`: the row's own chat, so that chat does not repeat the result as a row. */
+    setProjectHooksConsent: (
+      folder: string,
+      enabled: boolean,
+      tier: 'kas' | 'claude',
+      opts: { prints?: Record<string, string>; fingerprint?: string; backend?: string; chat?: string } = {},
+    ) =>
       put('/api/project-hooks/consent', {
         folder,
         enabled,
-        ...(chat ? { chat } : {}),
-        ...(fingerprint ? { fingerprint } : {}),
+        tier,
+        ...(opts.prints ? { prints: opts.prints } : {}),
+        ...(opts.fingerprint ? { fingerprint: opts.fingerprint } : {}),
+        ...(opts.backend ? { backend: opts.backend } : {}),
+        ...(opts.chat ? { chat: opts.chat } : {}),
       }).then(j) as Promise<{ ok: boolean; enabled: boolean }>,
     /** One folder's current project-hooks state, read-only and owner only: the
      *  owner's Crew choice (`unset` when none) and whether the hooks run now. */
-    getProjectHooksConsent: (folder: string) =>
-      get(`/api/project-hooks/consent?folder=${encodeURIComponent(folder)}`).then(j) as Promise<{
+    getProjectHooksConsent: (folder: string, tier: 'kas' | 'claude' = 'kas') =>
+      get(
+        `/api/project-hooks/consent?folder=${encodeURIComponent(folder)}${tier === 'claude' ? '&tier=claude' : ''}`,
+      ).then(j) as Promise<{
         state: 'on' | 'off' | 'unset'
         enabled: boolean
         /** Turned on, but a hook file could not be read: the folder's tool calls are refused. */
