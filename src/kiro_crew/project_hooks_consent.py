@@ -33,6 +33,7 @@ fails soft to "no choice".
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
 import logging
@@ -81,11 +82,20 @@ def _store_lock() -> Iterator[None]:
         path = project_hooks_consent_path()
         flags = os.O_RDWR | getattr(os, "O_BINARY", 0)
         flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-        fd = open_create_or_existing(path, flags, 0o600)
+        try:
+            fd = open_create_or_existing(path, flags, 0o600)
+        except OSError as exc:
+            if exc.errno in (errno.EACCES, errno.EPERM, errno.ELOOP):
+                # The record is there and cannot be opened (no access, or a link):
+                # the same state as one that does not read, answered the same way.
+                raise StoreUnreadable(f"project-hooks consent store cannot be opened: {exc}")
+            raise
         try:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                raise OSError(f"refusing to lock {path.name}: not a single-link regular file")
+                raise StoreUnreadable(
+                    f"refusing to lock {path.name}: not a single-link regular file"
+                )
             with file_lock(fd, exclusive=True, win_offset=_WIN_LOCK_OFFSET):
                 yield
         finally:

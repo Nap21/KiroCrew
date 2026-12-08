@@ -310,6 +310,11 @@ class ClaudeAcpClient(AcpClient, serves=ACP_BACKEND_CLAUDE):
             return "settings.local.json is not Crew's"
         return ""
 
+    def project_memory_source(self) -> str:
+        """``"project"`` while :attr:`loads_project_memory` holds, else ``""``. A str, so
+        the shared runtime's harness-state read forwards it (``AcpProvider``)."""
+        return "project" if self.loads_project_memory else ""
+
     @property
     def loads_project_memory(self) -> bool:
         """Whether the last ``session/new`` or ``session/load`` envelope sent carried no

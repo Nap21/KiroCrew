@@ -165,3 +165,26 @@ def test_the_cli_allow_covers_both_tiers(layout):
     consent.set_choice(checkout, True)
     assert consent.hooks_enabled(checkout) == (True, consent.SOURCE_CREW)
     assert consent.claude_settings_consented(checkout, "settings.json", digest)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(
+    os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="needs a file the test user cannot open (POSIX, not root)",
+)
+async def test_a_record_that_cannot_be_opened_answers_record_unreadable(layout):
+    # As on main: 409 record_unreadable, never 500 write_failed.
+    from kiro_crew.dashboard.handlers.project_hooks_consent import api_project_hooks_consent_put
+
+    _home, _user, checkout = layout
+    path = consent.project_hooks_consent_path()
+    path.write_text("{}", encoding="utf-8")
+    path.chmod(0)
+    try:
+        resp = await api_project_hooks_consent_put(
+            _request(body={"folder": str(checkout), "enabled": True, "tier": "kas"})
+        )
+    finally:
+        path.chmod(0o600)
+    assert resp.status == 409
+    assert json.loads(resp.body)["code"] == "project_hooks_consent_record_unreadable"
