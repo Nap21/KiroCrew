@@ -245,7 +245,17 @@ def _launch_digest(source: str, name: str, entry: Mapping[str, Any]) -> str:
     # nonce is not a grant. The key, every other env value, the command, the
     # args and ``disabled`` still count.
     stable = without_volatile_mcp_entry_env(entry)
-    launch = [name, *(stable.get(k) for k in ("command", "args", "env", "disabled"))]
+    command, args = stable.get("command"), stable.get("args")
+    if name in KIROCREW_BIN_MCP_SERVERS:
+        # A reserved name launches the managed invocation, never the declared one
+        # (``rewriter_launch._repair_control_plane_entry``), so a hand-written
+        # ``command`` for ``kirocrew-core`` is not a new launch for the daemon.
+        from kiro_crew.mcp_gateway.rewriter_launch import _managed_invocation, _spec_args
+
+        managed = _managed_invocation(name)
+        if isinstance(managed, dict) and managed.get("command"):
+            command, args = str(managed["command"]), _spec_args(managed)
+    launch = [name, command, args, stable.get("env"), stable.get("disabled")]
     return f"{name}:{sha(launch)}:{sha(source)}"
 
 

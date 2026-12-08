@@ -1297,6 +1297,29 @@ def test_an_edited_launch_is_told_from_one_that_only_moved_between_files():
     assert edited_launch_names(None, one) == edited_launch_names(one, None) == frozenset()
 
 
+def test_a_reserved_server_declared_with_its_own_command_is_not_an_edited_launch(monkeypatch):
+    from kiro_crew.mcp_gateway import rewriter_launch
+    from kiro_crew.mcp_gateway.auto_share import edited_launch_names
+    from kiro_crew.mcp_gateway.folder_use import _launch_digest
+
+    managed = {"command": "/opt/kirocrew/bin/kirocrew", "args": ["mcp-server"]}
+    monkeypatch.setattr(rewriter_launch, "_managed_invocation", lambda name: dict(managed))
+    one = frozenset({_launch_digest("/a.json", "kirocrew-core", managed)})
+    hand = {"command": "kirocrew", "args": ["mcp-server"]}
+    two = one | {_launch_digest("/probe.json", "kirocrew-core", hand)}
+
+    # The rewriter launches the managed invocation whatever the spec says.
+    assert edited_launch_names(one, two) == frozenset()
+    # What the launch still takes from the spec counts.
+    edited_env = {**hand, "env": {"A": "b"}}
+    three = one | {_launch_digest("/probe.json", "kirocrew-core", edited_env)}
+    assert edited_launch_names(one, three) == {"kirocrew-core"}
+    # With no managed invocation the declared command is what runs.
+    monkeypatch.setattr(rewriter_launch, "_managed_invocation", lambda name: None)
+    four = one | {_launch_digest("/probe.json", "kirocrew-core", hand)}
+    assert edited_launch_names(one, four) == {"kirocrew-core"}
+
+
 def test_a_failed_watch_pass_is_retried_on_the_next_poll(tmp_path, toggle_home):
     """A pass that raises keeps the old state, so the next poll runs it again."""
     _agents(toggle_home, a={})
