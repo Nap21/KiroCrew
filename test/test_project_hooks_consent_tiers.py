@@ -93,6 +93,30 @@ async def test_a_yes_on_one_tier_never_covers_the_other(layout):
     assert not consent.claude_settings_consented(checkout, "settings.json", digest)
 
 
+@pytest.mark.asyncio
+async def test_a_kas_fingerprint_binds_the_kas_yes_and_never_the_claude_one(layout):
+    # The KAS row's fingerprint refuses a KAS yes once the hooks changed; a Claude
+    # yes covers only its own files, so a fingerprint it carries changes nothing.
+    from kiro_crew.dashboard.handlers.project_hooks_consent import api_project_hooks_consent_put
+
+    _home, _user, checkout = layout
+    digest = _claude_settings(checkout)
+    other = "1" * 64
+
+    async def put(tier: str) -> tuple[int, str]:
+        body = {"folder": str(checkout), "enabled": True, "tier": tier, "fingerprint": other}
+        if tier == "claude":
+            body["prints"] = {"settings.json": digest}
+        resp = await api_project_hooks_consent_put(_request(body=body))
+        return resp.status, json.loads(resp.body).get("code", "")
+
+    assert await put("kas") == (409, "project_hooks_consent_changed")
+    assert consent.crew_choice(checkout) is None
+    assert (await put("claude"))[0] == 200
+    assert consent.claude_settings_consented(checkout, "settings.json", digest)
+    assert consent.hooks_enabled(checkout) == (False, "")
+
+
 def test_a_claude_yes_keeps_the_kas_choice_it_found(layout):
     # No Crew choice: kiro-cli's trust still decides KAS. An earlier KAS off stays off.
     home, _user, checkout = layout
