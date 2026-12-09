@@ -284,16 +284,17 @@ def target_identity(target: str, display: str) -> LaunchIdentity:
     return LaunchIdentity(display=display, key=launch_key(target.split("\0")[1:]))
 
 
-def flatpak_app_id(pid: int) -> str:
+def flatpak_app_id(pid: int, *, proc_root: str = "/proc") -> str:
     """The Flatpak app id *pid* runs as (``name=`` in its ``.flatpak-info``), or ``""``.
 
     Flatpak writes that file into every sandbox it starts; a process outside a
-    Flatpak sandbox has none.
+    Flatpak sandbox has none. *proc_root* is where ``/proc`` is read, for tests.
     """
     if pid <= 0:
         return ""
+    info = os.path.join(proc_root, str(pid), "root", ".flatpak-info")
     try:
-        with open(f"/proc/{pid}/root/.flatpak-info", encoding="utf-8", errors="replace") as fh:
+        with open(info, encoding="utf-8", errors="replace") as fh:
             text = fh.read(65536)
     except OSError:
         return ""
