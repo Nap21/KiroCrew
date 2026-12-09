@@ -83,6 +83,32 @@ async def test_the_direct_client_model_probe_leaves_a_held_tier_out(monkeypatch,
     assert _sources(frame["params"]) == ["user", "local"]
 
 
+@pytest.mark.asyncio
+async def test_a_fork_on_a_held_folder_below_the_floor_falls_back_to_the_start(monkeypatch, held):
+    # The fork reads the fork point but not settingSources: it sends nothing and
+    # hands over to the ordinary start, whose own floor check refuses in words.
+    from kiro_crew.acp.client_claude_session import (
+        CLAUDE_ACP_FORK_POINT_MIN_VERSION,
+        CLAUDE_ACP_SETTING_SOURCES_MIN_VERSION,
+    )
+
+    assert CLAUDE_ACP_FORK_POINT_MIN_VERSION < CLAUDE_ACP_SETTING_SOURCES_MIN_VERSION
+    client = AcpClient(agent="worker", acp_backend="claude")
+    client._agent_version = ".".join(map(str, CLAUDE_ACP_FORK_POINT_MIN_VERSION))
+    monkeypatch.setattr(client, "_process", SimpleNamespace(stdin=True))
+    monkeypatch.setattr(client, "_session_work_dir", AsyncMock(return_value=held))
+    frames = []
+
+    async def write(data, *_a, **_kw):
+        frames.append(json.loads(data))
+
+    monkeypatch.setattr(client, "_write_request_bounded", write)
+
+    capabilities = {"sessionCapabilities": {"fork": {}}}
+    assert await client._fork_session("source", "msg_1", capabilities) is None
+    assert frames == []
+
+
 def test_a_bare_request_keeps_the_held_file_s_restrictions(held):
     # The held tier is left out, but its switch and deny rule still apply inline,
     # as they do in a chat session: user-level hooks stay off in the probe too.

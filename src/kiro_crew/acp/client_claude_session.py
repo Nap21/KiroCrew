@@ -1557,9 +1557,16 @@ async def _fork_session(
         "mcpServers": [],
         "_meta": {"jetbrains": {"air": {"fork": {"version": 1, "messageId": message_id}}}},
     }
+    from kiro_crew.acp.claude_aux_settings import ClaudeAuxSettingsUnroutable
+
     try:
         fork_id = await self._send_request(METHOD_SESSION_FORK, params)
         fork_resp = await self._wait_for_response(fork_id, timeout=_INIT_TIMEOUT)
+    except ClaudeAuxSettingsUnroutable:
+        # A held folder on an adapter that cannot leave its tier out: nothing was
+        # sent, and the ordinary start's own floor check gives the worded refusal.
+        logger.info("session/fork of %s held: the folder's settings are held", source_sid)
+        return None
     except (AcpError, AcpTimeoutError):
         logger.info(
             "session/fork of %s at %s failed, falling back to session/new",
