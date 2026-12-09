@@ -934,38 +934,9 @@ def _claude_session_meta(self: ClaudeAcpClient) -> dict[str, Any]:
         if isinstance(seed, dict) and seed:
             options["settings"] = json.loads(json.dumps(seed))
         if hold.restrictions or hold.switches:
-            carried_settings = dict(options.get("settings") or {})
-            carried_permissions = dict(carried_settings.get("permissions") or {})
-            for kind in _CLAUDE_CARRIED_PERMISSION_KEYS:
-                # dict.fromkeys: ordered and linear, however long the held rule list.
-                held_rules = list(
-                    dict.fromkeys(
-                        [
-                            *(carried_permissions.get(kind) or []),
-                            *(r for k, r in hold.restrictions if k == kind),
-                        ]
-                    )
-                )
-                if held_rules:
-                    carried_permissions[kind] = held_rules
-            # A held file's switch set to its restricting value (disableAllHooks:
-            # true and the like) still restricts the session.
-            for key, value in hold.switches:
-                if key.startswith("permissions."):
-                    carried_permissions[key.split(".", 1)[1]] = value
-                else:
-                    carried_settings[key] = value
-            if carried_permissions:
-                carried_settings["permissions"] = carried_permissions
-            # A server a held file turned off stays off.
-            disabled = [r for k, r in hold.restrictions if k == "disabledMcpjsonServers"]
-            if disabled:
-                carried_settings["disabledMcpjsonServers"] = list(
-                    dict.fromkeys(
-                        [*(carried_settings.get("disabledMcpjsonServers") or []), *disabled]
-                    )
-                )
-            options["settings"] = carried_settings
+            from kiro_crew.agent_sdk.claude_project_settings_gate import carry_held_rules
+
+            options["settings"] = carry_held_rules(options.get("settings"), hold)
     held_project = getattr(self, "_claude_held_project_servers", ())
     if held_project:
         carried_settings = dict(options.get("settings") or {})

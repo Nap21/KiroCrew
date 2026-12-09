@@ -24,7 +24,7 @@ class ClaudeAuxSettingsUnroutable(RuntimeError):
 
 def _apply(params: dict[str, Any], agent_version: str | None) -> dict[str, Any]:
     from kiro_crew.acp.client_claude_session import _claude_adapter_honours_setting_sources
-    from kiro_crew.agent_sdk.claude_project_settings_gate import folder_hold
+    from kiro_crew.agent_sdk.claude_project_settings_gate import carry_held_rules, folder_hold
 
     hold = folder_hold(params["cwd"])
     if not hold.tiers:
@@ -37,6 +37,9 @@ def _apply(params: dict[str, Any], agent_version: str | None) -> dict[str, Any]:
     claude_code = dict(meta.get("claudeCode") or {})
     options = dict(claude_code.get("options") or {})
     options["settingSources"] = hold.setting_sources()
+    if hold.restrictions or hold.switches:
+        # The held tier's own restrictions still apply, as in a chat session.
+        options["settings"] = carry_held_rules(options.get("settings"), hold)
     claude_code["options"] = options
     meta["claudeCode"] = claude_code
     return {**params, "_meta": meta}

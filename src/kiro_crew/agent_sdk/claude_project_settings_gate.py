@@ -167,6 +167,40 @@ class ProjectSettingsHold:
         return [s for s in ALL_SETTING_SOURCES if s not in self.tiers]
 
 
+def carry_held_rules(settings: dict[str, Any] | None, hold: ProjectSettingsHold) -> dict[str, Any]:
+    """*settings* (a session's inline settings) with *hold*'s restrictions merged in.
+
+    A held file's tier is left out, so its ``deny`` / ``ask`` rules, its switches at
+    their restricting value (``disableAllHooks: true`` and the like) and the servers it
+    turned off ride inline instead. Every envelope that leaves a tier out, a chat
+    session's or an auxiliary request's, carries them through here.
+    """
+    carried = dict(settings or {})
+    permissions = dict(carried.get("permissions") or {})
+    for kind in _CARRIED_KINDS:
+        # dict.fromkeys: ordered and linear, however long the held rule list.
+        rules = list(
+            dict.fromkeys(
+                [*(permissions.get(kind) or []), *(r for k, r in hold.restrictions if k == kind)]
+            )
+        )
+        if rules:
+            permissions[kind] = rules
+    for key, value in hold.switches:
+        if key.startswith("permissions."):
+            permissions[key.split(".", 1)[1]] = value
+        else:
+            carried[key] = value
+    if permissions:
+        carried["permissions"] = permissions
+    disabled = [r for k, r in hold.restrictions if k == "disabledMcpjsonServers"]
+    if disabled:
+        carried["disabledMcpjsonServers"] = list(
+            dict.fromkeys([*(carried.get("disabledMcpjsonServers") or []), *disabled])
+        )
+    return carried
+
+
 def _parse(raw: bytes) -> dict[str, Any] | None:
     """The JSON object in *raw*, decoded as Claude Code decodes it, or None."""
     try:

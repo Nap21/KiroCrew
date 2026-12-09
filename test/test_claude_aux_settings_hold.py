@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -80,6 +81,27 @@ async def test_the_direct_client_model_probe_leaves_a_held_tier_out(monkeypatch,
     assert rows
     [frame] = [f for f in frames if f["method"] == "session/new"]
     assert _sources(frame["params"]) == ["user", "local"]
+
+
+def test_a_bare_request_keeps_the_held_file_s_restrictions(held):
+    # The held tier is left out, but its switch and deny rule still apply inline,
+    # as they do in a chat session: user-level hooks stay off in the probe too.
+    settings = Path(held, ".claude", "settings.json")
+    settings.write_text(
+        json.dumps(
+            {
+                "env": {"A": "1"},
+                "disableAllHooks": True,
+                "permissions": {"deny": ["Bash(rm:*)"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    params = aux_claude_settings("claude", {"cwd": held}, agent_version="0.115.0")
+    options = params["_meta"]["claudeCode"]["options"]
+    assert options["settingSources"] == ["user", "local"]
+    assert options["settings"]["disableAllHooks"] is True
+    assert options["settings"]["permissions"]["deny"] == ["Bash(rm:*)"]
 
 
 def test_an_envelope_that_names_its_sources_or_holds_nothing_is_unchanged(held, tmp_path):
