@@ -912,31 +912,6 @@ def claude_settings_consented(
     return bool(digest) and doc.get(_CLAUDE_PRINTS_KEY, {}).get(key, {}).get(name) == digest
 
 
-def claude_settings_covered(folder: str | os.PathLike[str] | None) -> bool:
-    """Whether the owner's ``on`` for *folder* names a Claude settings file, and every
-    file it names still has the bytes it was given to.
-
-    The Claude card's read-back: a row covers the files it listed, which for a session
-    below a repository root can be the root's ``settings.local.json`` alone. Fails
-    closed like :func:`claude_settings_consented`.
-    """
-    key = folder_key(folder)
-    if key is None:
-        return False
-    try:
-        with _LOCK:
-            doc = _load()
-    except StoreUnreadable:
-        return False
-    if doc.get("folders", {}).get(key) != ON:
-        return False
-    given = doc.get(_CLAUDE_PRINTS_KEY, {}).get(key) or {}
-    if not isinstance(given, dict) or not given:
-        return False
-    current = claude_settings_prints(key)
-    return all(current.get(name) == digest for name, digest in given.items())
-
-
 def _holds_claude_settings(key: str) -> bool:
     """Whether a Claude session in *key* holds one of the folder's own settings files."""
     from kiro_crew.agent_sdk.claude_project_settings_gate import folder_hold

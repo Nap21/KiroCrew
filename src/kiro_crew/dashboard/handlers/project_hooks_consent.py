@@ -28,6 +28,7 @@ import asyncio
 import functools
 import logging
 import os
+from pathlib import Path
 from typing import TypeGuard
 
 from aiohttp import web
@@ -94,21 +95,38 @@ def _prints_ok(prints: object) -> TypeGuard[dict[str, str]]:
 _TIERS = frozenset({"kas", "claude"})
 
 
-def _claude_settings_load(folder: str) -> bool:
-    """Whether *folder*'s Claude settings files load: none of its own is held, or the
-    owner's yes still covers every file it was given to (a repository root's row from a
-    sub-folder session lists only the root's ``settings.local.json``)."""
+def _claude_settings_load(folder: str, files: frozenset[str] | None = None) -> bool:
+    """Whether *folder*'s Claude settings files load: none of its own is held.
+
+    *files* are the names the card's row listed; only those count then, so a
+    repository root's row drawn for a sub-folder session (its ``settings.local.json``
+    alone) is not turned off by the root's own ``settings.json``, and a file held
+    since the yes still reads as off.
+    """
     from kiro_crew.agent_sdk.claude_project_settings_gate import folder_hold
 
     key = project_hooks_consent.folder_key(folder)
-    if not any(
-        project_hooks_consent.folder_key(f.folder) == key for f in folder_hold(folder).files
-    ):
-        return True
-    return project_hooks_consent.claude_settings_covered(folder)
+    return not any(
+        project_hooks_consent.folder_key(f.folder) == key
+        and (files is None or Path(f.path).name in files)
+        for f in folder_hold(folder).files
+    )
 
 
-def _folder_state(folder: str, tier: str = "kas") -> dict | None:
+def _files_param(raw: str | None) -> frozenset[str] | None:
+    """``?files=`` as a set of settings file names; ``None`` when absent. Raises
+    ``ValueError`` for a name that is not a Claude settings file."""
+    if raw is None:
+        return None
+    names = frozenset(n for n in raw.split(",") if n)
+    if not names or not names <= frozenset(project_hooks_consent.CLAUDE_SETTINGS_FILES):
+        raise ValueError("files must name Claude settings files")
+    return names
+
+
+def _folder_state(
+    folder: str, tier: str = "kas", files: frozenset[str] | None = None
+) -> dict | None:
     """``{"state", "enabled", "blocked", "record_blocked"}`` for one folder, or ``None``
     when it is not a directory.
 
@@ -116,7 +134,7 @@ def _folder_state(folder: str, tier: str = "kas") -> dict | None:
     that cannot be read is ``off``). ``enabled`` is whether *tier*'s part runs now:
     for ``kas`` a folder agent's own hooks and hook files (kiro-cli's trust included),
     for ``claude`` the folder's own Claude Code settings files (true when none is
-    held). ``blocked`` (``kas`` only): the folder is turned on but a hook file could
+    held; with *files*, none of those is held). ``blocked`` (``kas`` only): the folder is turned on but a hook file could
     not be read, so its tool calls are refused (``project_hooks_consent.folder_gate_state``,
     the one read the notice row and the gate's decision share). ``record_blocked``: the
     block is Crew's own record of choices, which no click can save past, so the card
@@ -128,7 +146,7 @@ def _folder_state(folder: str, tier: str = "kas") -> dict | None:
         return None
     try:
         gate = project_hooks_consent.folder_gate_state(folder)
-        claude_enabled = _claude_settings_load(folder) if tier == "claude" else None
+        claude_enabled = _claude_settings_load(folder, files) if tier == "claude" else None
     except Exception:  # noqa: BLE001 - fail closed: an unread state is off
         logger.debug("could not read the project-hooks choice", exc_info=True)
         return {"state": "off", "enabled": False, "blocked": False, "record_blocked": False}
@@ -164,15 +182,20 @@ async def api_project_hooks_consent_get(request: web.Request) -> web.Response:
         return _owner_denial_response(request, "dashboard owner required", _CODE_OWNER_REQUIRED)
     folder = request.query.get("folder")
     tier = request.query.get("tier") or "kas"
+    try:
+        files = _files_param(request.query.get("files"))
+    except ValueError:
+        files, tier = None, ""
     if not _folder_param_ok(folder) or tier not in _TIERS:
         return web.json_response(
             {
-                "error": "folder must be an absolute path and tier kas or claude",
+                "error": "folder must be an absolute path, tier kas or claude, and files "
+                "Claude settings file names",
                 "code": _CODE_INVALID_BODY,
             },
             status=400,
         )
-    found = await asyncio.to_thread(_folder_state, folder, tier)
+    found = await asyncio.to_thread(_folder_state, folder, tier, files)
     if found is None:
         return web.json_response(
             {"error": "folder is not an existing directory", "code": _CODE_INVALID_BODY}, status=400

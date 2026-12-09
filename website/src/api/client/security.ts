@@ -729,9 +729,13 @@ export function createSecurityEndpoints({ get, post, put, del, patch, j, jfetch:
       }).then(j) as Promise<{ ok: boolean; enabled: boolean }>,
     /** One folder's current project-hooks state, read-only and owner only: the
      *  owner's Crew choice (`unset` when none) and whether the hooks run now. */
-    getProjectHooksConsent: (folder: string, tier: 'kas' | 'claude' = 'kas') =>
+    /** `files`: on the Claude card, the settings file names its row listed; the read-back
+     *  then answers for those files only. */
+    getProjectHooksConsent: (folder: string, tier: 'kas' | 'claude' = 'kas', files?: string[]) =>
       get(
-        `/api/project-hooks/consent?folder=${encodeURIComponent(folder)}${tier === 'claude' ? '&tier=claude' : ''}`,
+        `/api/project-hooks/consent?folder=${encodeURIComponent(folder)}${tier === 'claude' ? '&tier=claude' : ''}${
+          tier === 'claude' && files && files.length ? `&files=${encodeURIComponent(files.join(','))}` : ''
+        }`,
       ).then(j) as Promise<{
         state: 'on' | 'off' | 'unset'
         enabled: boolean

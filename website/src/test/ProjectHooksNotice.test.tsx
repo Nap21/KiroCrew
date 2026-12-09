@@ -81,6 +81,18 @@ describe('ProjectHooksNotice', () => {
     expect(screen.getByTestId('project-hooks-notice-toggle').textContent).toBe('Turn on')
   })
 
+  it('reads a Claude card back for the files its row listed', async () => {
+    getProjectHooksConsent.mockResolvedValue({ state: 'on', enabled: false })
+    const claudeRow = row('off')
+    const meta = claudeRow.meta as Record<string, unknown>
+    meta.project_hooks_tier = 'claude'
+    meta.project_hooks_claude_prints = { 'settings.local.json': 'a'.repeat(64) }
+    render(<ProjectHooksNotice message={claudeRow} askAgent={false} />)
+    await waitFor(() =>
+      expect(getProjectHooksConsent).toHaveBeenCalledWith('/work/repo', 'claude', ['settings.local.json']),
+    )
+  })
+
   it('keeps the KAS row on while only the Claude settings are held', async () => {
     getProjectHooksConsent.mockImplementation(async (_f: string, tier: string) =>
       tier === 'claude' ? { state: 'on', enabled: false } : { state: 'on', enabled: true },

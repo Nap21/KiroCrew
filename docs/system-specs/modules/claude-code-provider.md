@@ -1469,12 +1469,17 @@ hook commands, with the KAS row's Turn on link; the choice applies from the next
 session. When the list is longer than the row shows (`_PROJECT_HOOK_ROWS`), the row says
 how many more there are and offers no Turn on: it names `kirocrew project-settings
 status <folder>`, which lists every value and command, and `allow <folder>`. The row carries `project_hooks_tier: "claude"`, and its card reads back
-`GET /api/project-hooks/consent?tier=claude`, whose `enabled` is false while a file of
-that folder is held. The KAS hooks row reads the default `tier=kas`, which answers for
+`GET /api/project-hooks/consent?tier=claude&files=<names>`, whose `enabled` is false
+while one of the files the row listed (`files`, the names of its
+`project_hooks_claude_prints`) is held for that folder; with no `files` it is false
+while any file of that folder is held. A repository root's row drawn for a sub-folder
+session lists only the root's `settings.local.json`, so the root's own
+`settings.json` does not turn that card off. The KAS hooks row reads the default `tier=kas`, which answers for
 the folder agent's own hooks alone, so a folder with KAS hooks on and a held Claude
 file shows each card its own state. Each card's Turn on sends its tier with the PUT
-(`{"tier": "claude"}` or `"kas"`; a PUT with no tier records every tier, as the CLI
-does, and an unknown one is 400), and `set_choice` records only that tier's
+(`{"tier": "claude"}` or `"kas"`; a PUT with no tier records `kas` only, and any
+other value is 400; only `kirocrew project-settings allow` records every tier, through
+`set_choice` directly), and `set_choice` records only that tier's
 fingerprints: a Claude yes leaves the KAS choice as it found it (a placeholder
 fingerprint: `_KAS_UNSET` reads as no Crew choice, so kiro-cli's trust still decides;
 `_KAS_OFF` keeps an earlier off), a KAS yes covers no Claude file, and an off turns

@@ -112,6 +112,7 @@ function LiveProjectHooksNotice({ message, askAgent }: { message: ChatMessage; a
   const chat = typeof meta.project_hooks_chat === 'string' ? meta.project_hooks_chat : ''
   const fingerprint = typeof meta.project_hooks_fingerprint === 'string' ? meta.project_hooks_fingerprint : ''
   const tier = projectHooksTier(meta)
+  const rowFiles = tier === 'claude' ? Object.keys(projectHooksClaudePrints(meta)).sort().join(',') : ''
   const startedOn = meta.project_hooks !== 'off'
   const savedText = typeof meta.project_hooks_saved_text === 'string' ? meta.project_hooks_saved_text : ''
   const onText = typeof meta.project_hooks_on_text === 'string' ? meta.project_hooks_on_text : ''
@@ -145,7 +146,10 @@ function LiveProjectHooksNotice({ message, askAgent }: { message: ChatMessage; a
   const readBack = useCallback(async () => {
     const mine = ++seq.current
     try {
-      const now = await api.getProjectHooksConsent(folder, tier)
+      // A Claude card answers for the files its row listed, not every file of the folder.
+      const now = rowFiles
+        ? await api.getProjectHooksConsent(folder, tier, rowFiles.split(','))
+        : await api.getProjectHooksConsent(folder, tier)
       if (mine !== seq.current) return
       setIsOn(now.enabled === true || now.blocked === true)
       setBlocked(now.blocked === true)
@@ -156,7 +160,7 @@ function LiveProjectHooksNotice({ message, askAgent }: { message: ChatMessage; a
       // Unread: the card keeps what it last knew, and says it could not check.
       setReadError({ report: reportForError(err) })
     }
-  }, [folder, tier])
+  }, [folder, tier, rowFiles])
   useEffect(() => {
     void readBack()
   }, [readBack])

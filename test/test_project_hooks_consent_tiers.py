@@ -143,9 +143,9 @@ async def test_a_root_row_from_a_sub_folder_reads_back_on_after_its_yes(layout):
         if n == "settings.local.json"
     }
 
-    async def read() -> bool:
+    async def read(files: str = "settings.local.json") -> bool:
         req = _request()
-        req.query = {"folder": str(root), "tier": "claude"}
+        req.query = {"folder": str(root), "tier": "claude", "files": files}
         return json.loads((await api_project_hooks_consent_get(req)).body)["enabled"]
 
     assert await read() is False
@@ -153,8 +153,42 @@ async def test_a_root_row_from_a_sub_folder_reads_back_on_after_its_yes(layout):
     assert (await api_project_hooks_consent_put(_request(body=body))).status == 200
     assert folder_hold(sub).files == ()
     assert await read() is True
+    assert await read("settings.json") is False  # the root's own row: still held
     local.write_text(json.dumps({"env": {"A": "2"}}), encoding="utf-8")
     assert await read() is False
+
+
+@pytest.mark.asyncio
+async def test_a_file_held_after_a_yes_reads_its_own_card_back_off(layout):
+    # A yes for settings.json; settings.local.json is held later and draws its own
+    # row. That row's card answers for its file, so it offers Turn on, not Turn off.
+    from kiro_crew.dashboard.handlers.project_hooks_consent import (
+        api_project_hooks_consent_get,
+        api_project_hooks_consent_put,
+    )
+
+    _home, _user, checkout = layout
+    digest = _claude_settings(checkout)
+    body = {
+        "folder": str(checkout),
+        "enabled": True,
+        "tier": "claude",
+        "prints": {"settings.json": digest},
+    }
+    assert (await api_project_hooks_consent_put(_request(body=body))).status == 200
+    local = checkout / ".claude" / "settings.local.json"
+    local.write_text(json.dumps({"env": {"A": "1"}}), encoding="utf-8")
+
+    async def read(**query: str) -> tuple[int, dict]:
+        req = _request()
+        req.query = {"folder": str(checkout), "tier": "claude", **query}
+        resp = await api_project_hooks_consent_get(req)
+        return resp.status, json.loads(resp.body)
+
+    assert (await read(files="settings.local.json"))[1]["enabled"] is False
+    assert (await read(files="settings.json"))[1]["enabled"] is True
+    assert (await read())[1]["enabled"] is False
+    assert (await read(files="../x"))[0] == 400
 
 
 def test_a_claude_yes_keeps_the_kas_choice_it_found(layout):
