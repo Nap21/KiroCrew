@@ -71,7 +71,7 @@ def _status(folder: str) -> int:
 
     held = folder_hold(folder).files
     if not held:
-        print(f"Nothing held in {folder}: its Claude Code settings load as they are.")
+        print(f"Nothing held in {_shown(folder)}: its Claude Code settings load as they are.")
         return 0
     for item in held:
         keys = ", ".join(_shown(k) for k in item.keys)
@@ -102,7 +102,7 @@ def _run(args: argparse.Namespace) -> int:
         return 2
     key = project_hooks_consent.folder_key(folder)
     if key is None:
-        print(f"❌ {folder} is not an existing folder.", file=sys.stderr)
+        print(f"❌ {_shown(folder)} is not an existing folder.", file=sys.stderr)
         return 1
     if action == "status":
         return _status(key)
@@ -117,7 +117,7 @@ def _run(args: argparse.Namespace) -> int:
     try:
         project_hooks_consent.set_choice(key, action == "allow")
     except (ValueError, OSError, project_hooks_consent.StoreFull) as exc:
-        print(f"❌ Could not record the choice: {exc}", file=sys.stderr)
+        print(f"❌ Could not record the choice: {_shown(exc)}", file=sys.stderr)
         return 1
     _audit("enabled" if action == "allow" else "disabled", key)
     if action == "allow":
@@ -137,7 +137,7 @@ def _run(args: argparse.Namespace) -> int:
                 keys = ", ".join(_shown(k) for k in item.keys)
                 print(f"❌ still held: {_shown(item.path)} {keys}{fix}", file=sys.stderr)
             return 1
-        print(f"✅ {key}: its settings load from the next session, until they change.")
+        print(f"✅ {_shown(key)}: its settings load from the next session, until they change.")
     else:
-        print(f"✅ {key}: its settings are held again from the next session.")
+        print(f"✅ {_shown(key)}: its settings are held again from the next session.")
     return 0
