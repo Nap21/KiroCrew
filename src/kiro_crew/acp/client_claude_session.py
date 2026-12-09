@@ -67,6 +67,10 @@ from kiro_crew.acp.types import (
     METHOD_SET_MODE,
 )
 from kiro_crew.agent_sdk.backends import resolve_cc_pin_inherited_mode
+from kiro_crew.agent_sdk.claude_project_settings_gate import (
+    CARRIED_PERMISSION_KINDS,
+    permission_restrictions,
+)
 from kiro_crew.agent_sdk.held_project_refusal import (
     ClaudeHeldProjectServersUnroutable,
     ClaudeHeldProjectSettingsUnroutable,
@@ -320,11 +324,9 @@ def _claude_adapter_honours_setting_sources(agent_version: str) -> bool:
 #: A project file that sets one keeps its tiers loaded and the array withheld.
 _CLAUDE_PROJECT_UNCARRIED_GUARD_KEYS: tuple[str, ...] = ("hooks", "sandbox")
 
-#: The ``permissions`` lists of a project settings file that RESTRICT a session and
-#: so ride inline when its tier is left out: ``deny`` refuses a call, ``ask``
-#: forces a prompt even where an allow would pre-approve it. Merging either into
-#: Crew's inline settings can only narrow what runs.
-_CLAUDE_CARRIED_PERMISSION_KEYS: tuple[str, ...] = ("deny", "ask")
+#: The ``permissions`` lists that ride inline when a tier is left out: the one list
+#: the gate keeps (``claude_project_settings_gate.CARRIED_PERMISSION_KINDS``).
+_CLAUDE_CARRIED_PERMISSION_KEYS: tuple[str, ...] = CARRIED_PERMISSION_KINDS
 
 #: The shared settings-read ceiling, kept under this name for its importers.
 _CLAUDE_PROJECT_SETTINGS_MAX_BYTES = CLAUDE_SETTINGS_MAX_BYTES
@@ -374,15 +376,7 @@ def _project_settings_restrictions(path: Path) -> list[tuple[str, str]] | None:
         data.get(key) for key in _CLAUDE_PROJECT_UNCARRIED_GUARD_KEYS
     ):
         return None
-    permissions = data.get("permissions") if isinstance(data, dict) else None
-    if not isinstance(permissions, dict):
-        return []
-    found: list[tuple[str, str]] = []
-    for kind in _CLAUDE_CARRIED_PERMISSION_KEYS:
-        rules = permissions.get(kind)
-        if isinstance(rules, list):
-            found.extend((kind, rule) for rule in rules if isinstance(rule, str))
-    return found
+    return permission_restrictions(data.get("permissions") if isinstance(data, dict) else None)
 
 
 def _project_settings_restrictions_for(

@@ -1570,6 +1570,24 @@ def test_the_seed_check_never_reads_through_a_link_into_a_protected_folder(tmp_p
     assert reads == []
 
 
+def test_the_held_and_excluded_paths_read_deny_and_ask_rules_the_same_way(tmp_path, monkeypatch):
+    # One reader decides what a left-out tier still restricts: a kind it gains
+    # reaches both the held-file hold and the excluded settings.local.json path.
+    from kiro_crew.acp import client_claude_session as session
+    from kiro_crew.agent_sdk import claude_project_settings_gate as gate
+
+    rules = {"deny": ["Read(./a)"], "ask": ["Bash(rm:*)"], "allow": ["Bash(*)"]}
+    repo = _repo(tmp_path)
+    _write(repo, "settings.json", {"env": {"A": "1"}, "permissions": rules})
+    path = repo / ".claude" / "settings.json"
+    want = [("deny", "Read(./a)"), ("ask", "Bash(rm:*)")]
+    assert session._project_settings_restrictions(path) == want
+    assert project_settings_hold(repo, local_is_crews=True).restrictions == tuple(want)
+    monkeypatch.setattr(gate, "CARRIED_PERMISSION_KINDS", ("deny",))
+    assert session._project_settings_restrictions(path) == want[:1]
+    assert gate.permission_restrictions(rules) == want[:1]
+
+
 def test_an_approved_too_deep_file_is_not_reported_unread(tmp_path):
     repo = _repo(tmp_path)
     (repo / ".claude").mkdir()

@@ -105,7 +105,25 @@ _LOCAL_UNTRUSTED_GRANTS = frozenset({"allow", "additionalDirectories"})
 _INERT_PERMISSION_KEYS = frozenset(
     {"deny", "ask", "allow", "additionalDirectories", "disableBypassPermissionsMode"}
 )
-_CARRIED_KINDS: tuple[str, ...] = ("deny", "ask")
+#: The ``permissions`` lists of a settings file that only restrict, and so ride
+#: inline when its tier is left out: ``deny`` refuses a call, ``ask`` forces a
+#: prompt even where an allow would pre-approve it. The one list both the held
+#: files here and the excluded ``settings.local.json`` path read.
+CARRIED_PERMISSION_KINDS: tuple[str, ...] = ("deny", "ask")
+
+
+def permission_restrictions(permissions: Any) -> list[tuple[str, str]]:
+    """``(kind, rule)`` for each :data:`CARRIED_PERMISSION_KINDS` rule in a
+    settings file's *permissions*; ``[]`` when it is not an object."""
+    found: list[tuple[str, str]] = []
+    if not isinstance(permissions, dict):
+        return found
+    for kind in CARRIED_PERMISSION_KINDS:
+        rules = permissions.get(kind)
+        if isinstance(rules, list):
+            found.extend((kind, rule) for rule in rules if isinstance(rule, str))
+    return found
+
 
 #: The key a held file names when its bytes could not be read or parsed.
 UNREADABLE = "(unreadable)"
@@ -177,7 +195,7 @@ def carry_held_rules(settings: dict[str, Any] | None, hold: ProjectSettingsHold)
     """
     carried = dict(settings or {})
     permissions = dict(carried.get("permissions") or {})
-    for kind in _CARRIED_KINDS:
+    for kind in CARRIED_PERMISSION_KINDS:
         # dict.fromkeys: ordered and linear, however long the held rule list.
         rules = list(
             dict.fromkeys(
@@ -357,12 +375,7 @@ def _restrictions(data: dict[str, Any] | None) -> list[tuple[str, str]]:
     if isinstance(servers, list):
         found.extend((DISABLED_SERVERS, s) for s in servers if isinstance(s, str))
     permissions = data.get("permissions") if isinstance(data, dict) else None
-    if not isinstance(permissions, dict):
-        return found
-    for kind in _CARRIED_KINDS:
-        rules = permissions.get(kind)
-        if isinstance(rules, list):
-            found.extend((kind, rule) for rule in rules if isinstance(rule, str))
+    found.extend(permission_restrictions(permissions))
     return found
 
 
