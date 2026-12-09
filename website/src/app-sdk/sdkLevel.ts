@@ -229,5 +229,7 @@
  * unless its `hide` names `thinking`.
  * Level 66 adds the backend's `ctx.seams.register`, which fills a seam core declares from
  * the app's own context; a page gains nothing at that level.
+ * Level 67 adds `permissions.connectionCalls`: the gateway calls the Connection tools
+ * the owner approved for the app, with the sign-in Crew holds for that Connection.
  */
-export const APP_SDK_LEVEL = 66
+export const APP_SDK_LEVEL = 67

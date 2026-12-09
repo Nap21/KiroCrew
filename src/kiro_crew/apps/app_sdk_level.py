@@ -404,6 +404,11 @@ can serve a core feature. It registers under the context's own app id alone, nev
 another holder (another app, or the app's own wheel copy or adopted tree), and only for
 the load the context was built for: the unload of a disable, an update or an uninstall
 removes it. It adds no permission, route or backend SDK name.
+
+Level 67 adds ``permissions.connectionCalls``:
+``POST /api/apps/<name>/connections/<slug>/call`` and ``ctx.connection_call`` call the
+Connection tools the owner approved for the app, with the sign-in Crew holds for that
+Connection, which never reaches the app.
 """
 
-APP_SDK_LEVEL = 66
+APP_SDK_LEVEL = 67
