@@ -32,6 +32,27 @@ def _no_full_chat_lapse_timers():
 
 
 @per_test_guard
+def _forget_open_mcp_questions():
+    """Clear ``full_chat_waits._OPEN_QUESTIONS`` before and after each test.
+
+    It holds each slot's open MCP-question futures, so one test's unresolved ask
+    would set a later test's ``needs_full_chat`` on a slot it reached again.
+    """
+
+    def clear():
+        waits = sys.modules.get("kiro_crew.dashboard.full_chat_waits")
+        held = getattr(waits, "_OPEN_QUESTIONS", None)
+        if held is not None:
+            held.clear()
+
+    clear()
+    try:
+        yield
+    finally:
+        clear()
+
+
+@per_test_guard
 def _reset_creator_titles():
     """Give every test an EMPTY last-known-title registry (``dashboard.creator_titles``).
 

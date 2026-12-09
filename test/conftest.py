@@ -467,6 +467,7 @@ from conftest_resets_cron import (  # noqa: E402,F401 -- bound for pytest and im
 from conftest_resets_cron_shell_probe import _forget_cron_shell_probe_state  # noqa: E402,F401
 from conftest_resets_dashboard import (  # noqa: E402,F401 -- bound for pytest and importers
     _forget_dashboard_plain_caches,
+    _forget_open_mcp_questions,
     _forget_seen_notifications_file,
     _isolate_builtin_template_scan,
     _no_full_chat_lapse_timers,
