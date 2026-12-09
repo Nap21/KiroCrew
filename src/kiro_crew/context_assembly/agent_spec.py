@@ -193,8 +193,35 @@ def _parent_claude_memory(project_root: Path | None) -> list[str]:
     entries: list[str] = []
     for folder in parents[: parents.index(root) + 1]:
         anchor = glob.escape(folder.as_posix())
-        entries += [f"file://{anchor}/{name}" for name in _CLAUDE_MEMORY_NAMES]
+        entries += [
+            f"file://{anchor}/{name}"
+            for name in _CLAUDE_MEMORY_NAMES
+            if _resolves_inside(folder / name, root)
+        ]
     return entries
+
+
+def _resolves_inside(path: Path, base: Path) -> bool:
+    """Whether *path* resolves to a file inside *base*: the folder whose trust admits it.
+
+    A repository chose its own links, so a ``.claude`` or ``CLAUDE.md`` link that leads
+    out of the repository (or project) never brings an outside file into context.
+    shortcut: checked when the entry is built; a link swapped between that check and
+    the read is not caught.
+    """
+    try:
+        return path.resolve().is_relative_to(base.resolve()) and path.is_file()
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _project_claude_memory(project_root: Path | None, resources: tuple[str, ...]) -> list[str]:
+    """*resources* (``file://`` names under *project_root*) that resolve inside it."""
+    if project_root is None:
+        return []
+    return [
+        r for r in resources if _resolves_inside(project_root / r[len("file://") :], project_root)
+    ]
 
 
 def crew_loads_claude_memory(
@@ -317,15 +344,19 @@ def steering_resource_documents(
     try:
         project_root = Path(project).expanduser() if project else None
         local_memory = (
-            (_CLAUDE_LOCAL_MEMORY_RESOURCE,)
-            if claude_local_memory and project_root is not None
-            else ()
+            _project_claude_memory(project_root, (_CLAUDE_LOCAL_MEMORY_RESOURCE,))
+            if claude_local_memory
+            else []
         )
         if claude_memory_only:
             # A member or named-agent session: its own steering arrives elsewhere,
             # and only the project's Claude memory files need this load.
             resources = [
-                *(_CLAUDE_MEMORY_RESOURCES if claude_memory and project_root is not None else ()),
+                *(
+                    _project_claude_memory(project_root, _CLAUDE_MEMORY_RESOURCES)
+                    if claude_memory
+                    else ()
+                ),
                 *(_parent_claude_memory(project_root) if claude_memory else ()),
                 *local_memory,
             ]
@@ -356,7 +387,11 @@ def steering_resource_documents(
             *(declared if isinstance(declared, list) else []),
             _GLOBAL_DEFAULT_RESOURCE,
             *(_PROJECT_DEFAULT_RESOURCES if project_root is not None else ()),
-            *(_CLAUDE_MEMORY_RESOURCES if claude_memory and project_root is not None else ()),
+            *(
+                _project_claude_memory(project_root, _CLAUDE_MEMORY_RESOURCES)
+                if claude_memory
+                else ()
+            ),
             *(_parent_claude_memory(project_root) if claude_memory else ()),
             *local_memory,
         ]

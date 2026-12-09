@@ -1459,7 +1459,10 @@ is carried only while that source is left out, read from the folder's hold
 another way, gets those files alone (`steering_resource_documents(claude_memory_only=True)`).
 The same files in each folder above the work dir up to its
 repository root ride too (`_parent_claude_memory`; none outside a repository, none above the root,
-never at or above home; folder names are glob-escaped).
+never at or above home; folder names are glob-escaped). Each of these files, the work
+dir's own included, rides only when it resolves inside its repository root (the project
+folder for the work dir's own): a `.claude` or `CLAUDE.md` link out of it is not carried
+(`_resolves_inside`).
 Their `@` imports are not expanded, and `.claude/rules` is not
 carried. Skills, commands and sub-agents stay off until the owner's yes: Claude Code
 loads them only through the `project` source (an `--add-dir` directory's too), and

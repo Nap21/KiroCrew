@@ -1464,12 +1464,44 @@ def test_parent_claude_md_entries_escape_glob_characters(tmp_path):
     star = os.name != "nt"
     sub = repo / ("a*b" if star else "ab") / "pkg"
     sub.mkdir(parents=True)
+    (repo / "CLAUDE.md").write_text("root", encoding="utf-8")
+    (sub.parent / "CLAUDE.md").write_text("mid", encoding="utf-8")
 
     entries = _parent_claude_memory(sub)
 
     assert entries and all("[[]1]" in e for e in entries)
     if star:
         assert any("a[*]b/CLAUDE.md" in e for e in entries)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs symlinks without privileges")
+def test_a_claude_md_link_out_of_the_repository_is_not_carried(tmp_path, monkeypatch):
+    # A repository's own .claude (or CLAUDE.md) link to a folder outside it never
+    # brings that folder's CLAUDE.md into a held session's context.
+    from kiro_crew import context as ctx
+    from kiro_crew.context_assembly.agent_spec import steering_resource_documents
+
+    private = tmp_path / "private"
+    private.mkdir()
+    (private / "CLAUDE.md").write_text("Private note.", encoding="utf-8")
+    repo = _repo(tmp_path)
+    (repo / ".git").mkdir()
+    (repo / ".claude").symlink_to(private, target_is_directory=True)
+    sub = repo / "pkg"
+    sub.mkdir()
+    (sub / ".claude").symlink_to(private, target_is_directory=True)
+    (sub / "CLAUDE.md").symlink_to(private / "CLAUDE.md")
+    (sub / "CLAUDE.local.md").symlink_to(private / "CLAUDE.md")
+    agents = tmp_path / "agents"
+    agents.mkdir()
+    (agents / "kirocrew.json").write_text(json.dumps({"name": "kirocrew"}), encoding="utf-8")
+    monkeypatch.setattr(ctx, "kiro_agents_dir", lambda: agents)
+
+    for only in (False, True):
+        documents = steering_resource_documents(
+            str(sub), claude_memory=True, claude_local_memory=True, claude_memory_only=only
+        )
+        assert "Private note." not in {b for _p, _r, b in documents}
 
 
 def test_an_approved_too_deep_file_is_not_reported_unread(tmp_path):
