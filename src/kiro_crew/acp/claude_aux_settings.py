@@ -38,8 +38,13 @@ def _apply(params: dict[str, Any], agent_version: str | None) -> dict[str, Any]:
     options = dict(claude_code.get("options") or {})
     options["settingSources"] = hold.setting_sources()
     if hold.restrictions or hold.switches:
-        # The held tier's own restrictions still apply, as in a chat session.
+        from kiro_crew.acp.harness.claude import name_settings_delivery
+
+        # The held tier's own restrictions still apply, as in a chat session, and the
+        # grown settings name their delivery again: past the argv budget the
+        # adapter's own (stdin) delivery stands.
         options["settings"] = carry_held_rules(options.get("settings"), hold)
+        name_settings_delivery(options)
     claude_code["options"] = options
     meta["claudeCode"] = claude_code
     return {**params, "_meta": meta}

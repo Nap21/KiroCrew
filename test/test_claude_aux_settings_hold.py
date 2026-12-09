@@ -130,6 +130,24 @@ def test_a_bare_request_keeps_the_held_file_s_restrictions(held):
     assert options["settings"]["permissions"]["deny"] == ["Bash(rm:*)"]
 
 
+def test_carried_rules_past_the_argv_budget_drop_the_argv_delivery(held):
+    # An earlier hold step named argv delivery for small settings; once the held
+    # file's rules make them too long for one argument, the adapter's own stands.
+    from kiro_crew.acp.harness.claude import CLAUDE_SETTINGS_DELIVERY
+
+    rules = [f"Bash(tool-{n}:*)" for n in range(10000)]
+    Path(held, ".claude", "settings.json").write_text(
+        json.dumps({"env": {"A": "1"}, "permissions": {"deny": rules}}), encoding="utf-8"
+    )
+    options = {"settings": {"disabledMcpjsonServers": ["s"]}}
+    options["settingsDelivery"] = CLAUDE_SETTINGS_DELIVERY
+    params = {"cwd": held, "_meta": {"claudeCode": {"options": options}}}
+
+    out = aux_claude_settings("claude", params, agent_version="0.115.0")["_meta"]["claudeCode"]
+    assert len(out["options"]["settings"]["permissions"]["deny"]) == 10000
+    assert "settingsDelivery" not in out["options"]
+
+
 def test_an_envelope_that_names_its_sources_or_holds_nothing_is_unchanged(held, tmp_path):
     named = {"cwd": held, "_meta": {"claudeCode": {"options": {"settingSources": ["user"]}}}}
     assert aux_claude_settings("claude", named) is named
