@@ -211,8 +211,9 @@ async def test_a_claude_yes_with_no_prints_never_covers_a_held_file(layout):
 
 
 @pytest.mark.asyncio
-async def test_a_put_with_no_tier_covers_every_tier(layout):
-    # The CLI's meaning; every dashboard card names its own tier.
+async def test_a_put_with_no_tier_covers_kas_only(layout):
+    # A dashboard that sends no tier (an older tab) turns on the KAS hooks it showed,
+    # never Claude settings files it did not; an unknown tier is refused.
     from kiro_crew.dashboard.handlers.project_hooks_consent import api_project_hooks_consent_put
 
     _home, _user, checkout = layout
@@ -220,7 +221,10 @@ async def test_a_put_with_no_tier_covers_every_tier(layout):
     body = {"folder": str(checkout), "enabled": True}
     assert (await api_project_hooks_consent_put(_request(body=body))).status == 200
     assert consent.hooks_enabled(checkout) == (True, consent.SOURCE_CREW)
-    assert consent.claude_settings_consented(checkout, "settings.json", digest)
+    assert not consent.claude_settings_consented(checkout, "settings.json", digest)
+    for tier in ("", "all", None, 1):
+        bad = {**body, "tier": tier}
+        assert (await api_project_hooks_consent_put(_request(body=bad))).status == 400
 
 
 def test_the_cli_allow_covers_both_tiers(layout):

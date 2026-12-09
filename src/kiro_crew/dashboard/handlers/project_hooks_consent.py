@@ -6,8 +6,9 @@
 for the card's own tier, whether a KAS session in *folder* runs a folder agent's own
 ``hooks`` and the folder's hook files (``kas``) or a Claude session loads the folder's
 own ``.claude`` settings files (``claude``) (``kiro_crew.project_hooks_consent``); with
-no ``tier`` it records every tier, as ``kirocrew project-settings`` does, and every
-dashboard card sends its own. A yes on one tier never covers the other's files. A Claude
+no ``tier`` it records ``kas`` only, so a dashboard that sends none never says yes to
+Claude settings it did not show. Only ``kirocrew project-settings`` records every tier,
+through ``set_choice`` directly. A yes on one tier never covers the other's files. A Claude
 turn-on also sends ``"prints"``, the digests its row showed, and is refused (409) once
 the files differ. A KAS Turn on that sends the row's ``"fingerprint"`` saves nothing
 (409) when the folder's hooks changed after the row was drawn. ``"chat"`` names the
@@ -192,7 +193,7 @@ async def api_project_hooks_consent_put(request: web.Request) -> web.Response:
         return web.json_response({"error": "invalid JSON", "code": _CODE_INVALID_JSON}, status=400)
     folder = body.get("folder") if isinstance(body, dict) else None
     enabled = body.get("enabled") if isinstance(body, dict) else None
-    tier = body.get("tier") if isinstance(body, dict) else None
+    tier = body.get("tier", "kas") if isinstance(body, dict) else None
     shown = body.get("prints") if isinstance(body, dict) else None
     fingerprint = body.get("fingerprint") if isinstance(body, dict) else None
     # A Claude Turn on names the digests its row showed; it covers only those bytes.
@@ -200,7 +201,7 @@ async def api_project_hooks_consent_put(request: web.Request) -> web.Response:
     if (
         not isinstance(enabled, bool)
         or not _folder_param_ok(folder)
-        or (tier is not None and not (isinstance(tier, str) and tier in _TIERS))
+        or not (isinstance(tier, str) and tier in _TIERS)
         or (needs_prints and not _prints_ok(shown))
         or not (fingerprint is None or isinstance(fingerprint, str))
     ):
