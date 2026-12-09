@@ -486,8 +486,8 @@ def crew_choice(folder: str | os.PathLike[str] | None) -> str | None:
     """The owner's own choice for *folder*: ``"on"``, ``"off"``, ``None`` (no choice),
     :data:`UNREADABLE` when the record exists but cannot be read, or :data:`STALE`
     when the ``on`` was given to other hooks than the folder declares now. An ``on``
-    given to the Claude tier alone answers ``None`` here, or :data:`STALE` when KAS
-    was turned off before it.
+    given to the Claude tier alone answers ``None`` here, or ``"off"`` when KAS was
+    turned off before it.
 
     An ``on`` saved before fingerprints existed adopts the current one here, once,
     so an existing user is not asked again; if that save fails it stays ``on`` and
@@ -928,7 +928,7 @@ TIER_CLAUDE = "claude"
 #: scan digests to either, so neither is ever a yes to the folder's hooks.
 #: :data:`_KAS_UNSET` keeps "no Crew choice" for KAS (kiro-cli's trust still
 #: decides); :data:`_KAS_OFF` keeps the owner's earlier KAS ``off`` (reads as
-#: :data:`STALE`, which is off).
+#: :data:`OFF`).
 _KAS_UNSET = "0" * 64
 _KAS_OFF = "f" * 64
 
