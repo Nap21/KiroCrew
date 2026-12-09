@@ -1530,6 +1530,33 @@ def test_a_claude_md_link_to_a_credential_file_is_refused(tmp_path, monkeypatch,
     assert not any("SECRET-BODY" in (b or "") for b in bodies)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="needs symlinks without privileges")
+def test_the_seed_check_never_reads_through_a_link_into_a_protected_folder(tmp_path, monkeypatch):
+    # A .claude folder link into ~/.ssh: the seed-provenance check answers False
+    # without reading the file there.
+    from kiro_crew import security
+    from kiro_crew.agent_sdk import claude_project_settings_gate as gate
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    monkeypatch.setattr(security, "_home_targets_cache", {})
+    protected = tmp_path / "home" / ".ssh"
+    protected.mkdir(parents=True)
+    (protected / "settings.local.json").write_text("{}", encoding="utf-8")
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / ".claude").symlink_to(protected, target_is_directory=True)
+    reads = []
+    real = gate.read_claude_settings_bytes
+    monkeypatch.setattr(
+        gate, "read_claude_settings_bytes", lambda p, **kw: reads.append(p) or real(p, **kw)
+    )
+
+    assert gate.links_to_sensitive(work / ".claude" / "settings.local.json")
+    assert gate.local_seed_is_crews(work) is False
+    assert reads == []
+
+
 def test_an_approved_too_deep_file_is_not_reported_unread(tmp_path):
     repo = _repo(tmp_path)
     (repo / ".claude").mkdir()

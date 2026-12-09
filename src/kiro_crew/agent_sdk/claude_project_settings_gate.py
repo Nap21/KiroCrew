@@ -682,6 +682,10 @@ def local_seed_is_crews(work_dir: str | Path) -> bool:
     from kiro_crew.acp import seed_provenance
 
     path = Path(work_dir) / ".claude" / "settings.local.json"
+    # A folder link above the file can lead into a protected place, which the leaf
+    # check below does not see: such a file is never Crew's seed, and is not read.
+    if links_to_sensitive(path):
+        return False
     try:
         raw = read_claude_settings_bytes(path, follow_links=False)
     except FileNotFoundError:
