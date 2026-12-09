@@ -46,7 +46,10 @@ TIER_FILES: tuple[tuple[str, str], ...] = (
 
 #: Top-level settings keys that run nothing and grant nothing an untrusted folder can
 #: use. ``permissions`` is judged per key below. Any other key is held, so a key
-#: Claude Code adds later waits for the owner's yes instead of being trusted.
+#: Claude Code adds later waits for the owner's yes instead of being trusted. A key
+#: that decides whether Claude Code keeps the user's data (``cleanupPeriodDays``
+#: deletes transcripts, ``fileCheckpointingEnabled`` turns off rewind checkpoints)
+#: is held too.
 _INERT_KEYS = frozenset(
     {
         "$schema",
@@ -58,7 +61,6 @@ _INERT_KEYS = frozenset(
         "includeCoAuthoredBy",
         "attribution",
         "includeGitInstructions",
-        "cleanupPeriodDays",
         "respectGitignore",
         "alwaysThinkingEnabled",
         "effortLevel",
@@ -71,7 +73,6 @@ _INERT_KEYS = frozenset(
         "prUrlTemplate",
         "showTurnDuration",
         "fallbackModel",
-        "fileCheckpointingEnabled",
         "companyAnnouncements",
     }
 )

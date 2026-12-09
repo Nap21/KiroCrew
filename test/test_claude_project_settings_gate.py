@@ -1386,7 +1386,7 @@ def test_a_local_allow_under_a_linked_claude_folder_is_held(tmp_path):
         {"theme": "dark", "verbose": True, "autoCompactEnabled": False},
         {"autoMemoryEnabled": False, "claudeMdExcludes": ["x"]},
         {"prUrlTemplate": "u", "showTurnDuration": True, "fallbackModel": "m"},
-        {"fileCheckpointingEnabled": True, "companyAnnouncements": ["hi"]},
+        {"companyAnnouncements": ["hi"]},
     ],
 )
 def test_restrict_only_and_display_keys_are_not_held(tmp_path, payload):
@@ -1403,6 +1403,11 @@ def test_restrict_only_and_display_keys_are_not_held(tmp_path, payload):
         {"enabledMcpjsonServers": ["s"]},
         {"worktree": {}},
         {"plansDirectory": "../elsewhere"},
+        # These decide whether Claude Code keeps transcripts and checkpoints.
+        {"cleanupPeriodDays": 0},
+        {"cleanupPeriodDays": 30},
+        {"fileCheckpointingEnabled": False},
+        {"fileCheckpointingEnabled": True},
         # The opposite values undo a user's own restriction, so they are held.
         {"disableAllHooks": False},
         {"disableSkillShellExecution": False},
