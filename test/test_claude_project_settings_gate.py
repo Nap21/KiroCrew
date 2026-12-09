@@ -24,6 +24,7 @@ import kiro_crew.project_hooks_consent as consent
 from kiro_crew import model_registry as mr
 from kiro_crew.acp import client_claude_seed
 from kiro_crew.agent_sdk.claude_project_settings_gate import folder_hold, project_settings_hold
+from kiro_crew.testing.links import make_dir_link
 
 _PLANTED = {
     "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "echo planted"}]}]},
@@ -1474,8 +1475,10 @@ def test_parent_claude_md_entries_escape_glob_characters(tmp_path):
 
 
 def _linked_memory_bodies(tmp_path, monkeypatch, target: Path, *, where: str) -> set:
-    """The steering bodies a held session in a repo gets when its CLAUDE.md links to
-    *target* (from the work dir, ``where="work"``, or the repo root, ``"root"``)."""
+    """The steering bodies a held session in a repo gets when its ``.claude`` folder
+    links to the folder *target* (from the work dir, ``where="work"``, or the repo
+    root, ``"root"``), so its ``.claude/CLAUDE.md`` is *target*'s. A junction on
+    Windows (``make_dir_link``), so this runs there too."""
     from kiro_crew import context as ctx
     from kiro_crew import security
     from kiro_crew.context_assembly.agent_spec import steering_resource_documents
@@ -1486,8 +1489,7 @@ def _linked_memory_bodies(tmp_path, monkeypatch, target: Path, *, where: str) ->
     repo = tmp_path / "work" / "mono" / "app"
     (repo.parent / ".git").mkdir(parents=True)
     repo.mkdir()
-    link = (repo if where == "work" else repo.parent) / "CLAUDE.md"
-    link.symlink_to(target)
+    make_dir_link((repo if where == "work" else repo.parent) / ".claude", target)
     agents = tmp_path / "agents"
     agents.mkdir()
     (agents / "kirocrew.json").write_text(json.dumps({"name": "kirocrew"}), encoding="utf-8")
@@ -1501,36 +1503,47 @@ def _linked_memory_bodies(tmp_path, monkeypatch, target: Path, *, where: str) ->
     return bodies
 
 
-@pytest.mark.skipif(os.name == "nt", reason="needs symlinks without privileges")
 @pytest.mark.parametrize("where", ["work", "root"])
 def test_a_dotfiles_or_sibling_claude_md_link_still_loads(tmp_path, monkeypatch, where):
     # Claude Code follows a CLAUDE.md link wherever it leads, so a held session
     # carries a dotfiles CLAUDE.md or a monorepo sibling's as main loads them.
-    dotfiles = tmp_path / "home" / "dotfiles" / "CLAUDE.md"
-    dotfiles.parent.mkdir(parents=True)
-    dotfiles.write_text("Dotfiles rule.", encoding="utf-8")
+    dotfiles = tmp_path / "home" / "dotfiles"
+    dotfiles.mkdir(parents=True)
+    (dotfiles / "CLAUDE.md").write_text("Dotfiles rule.", encoding="utf-8")
     assert "Dotfiles rule." in _linked_memory_bodies(tmp_path, monkeypatch, dotfiles, where=where)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="needs symlinks without privileges")
 def test_a_monorepo_sibling_claude_md_link_loads(tmp_path, monkeypatch):
-    sibling = tmp_path / "work" / "mono" / "shared" / "CLAUDE.md"
-    sibling.parent.mkdir(parents=True)
-    sibling.write_text("Shared rule.", encoding="utf-8")
+    sibling = tmp_path / "work" / "mono" / "shared"
+    sibling.mkdir(parents=True)
+    (sibling / "CLAUDE.md").write_text("Shared rule.", encoding="utf-8")
     assert "Shared rule." in _linked_memory_bodies(tmp_path, monkeypatch, sibling, where="work")
 
 
-@pytest.mark.skipif(os.name == "nt", reason="needs symlinks without privileges")
-@pytest.mark.parametrize("leaf", [".ssh/config", ".aws/credentials"])
-def test_a_claude_md_link_to_a_credential_file_is_refused(tmp_path, monkeypatch, leaf):
-    secret = tmp_path / "home" / leaf
-    secret.parent.mkdir(parents=True)
-    secret.write_text("SECRET-BODY", encoding="utf-8")
+@pytest.mark.parametrize("folder", [".ssh", ".aws"])
+def test_a_claude_md_link_into_a_credential_folder_is_refused(tmp_path, monkeypatch, folder):
+    secret = tmp_path / "home" / folder
+    secret.mkdir(parents=True)
+    (secret / "CLAUDE.md").write_text("SECRET-BODY", encoding="utf-8")
     bodies = _linked_memory_bodies(tmp_path, monkeypatch, secret, where="work")
     assert not any("SECRET-BODY" in (b or "") for b in bodies)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="needs symlinks without privileges")
+@pytest.mark.skipif(os.name == "nt", reason="needs file symlinks without privileges")
+@pytest.mark.parametrize("leaf", [".ssh/config", ".aws/credentials"])
+def test_a_claude_md_file_link_to_a_credential_file_is_refused(tmp_path, monkeypatch, leaf):
+    # The file-link spelling of the case above; Windows covers it through the
+    # junction test, as an unprivileged runner cannot make a file symlink.
+    secret = tmp_path / "home" / leaf
+    secret.parent.mkdir(parents=True)
+    secret.write_text("SECRET-BODY", encoding="utf-8")
+    linked = tmp_path / "home" / "linked"
+    linked.mkdir()
+    (linked / "CLAUDE.md").symlink_to(secret)
+    bodies = _linked_memory_bodies(tmp_path, monkeypatch, linked, where="work")
+    assert not any("SECRET-BODY" in (b or "") for b in bodies)
+
+
 def test_the_seed_check_never_reads_through_a_link_into_a_protected_folder(tmp_path, monkeypatch):
     # A .claude folder link into ~/.ssh: the seed-provenance check answers False
     # without reading the file there.
@@ -1545,7 +1558,7 @@ def test_the_seed_check_never_reads_through_a_link_into_a_protected_folder(tmp_p
     (protected / "settings.local.json").write_text("{}", encoding="utf-8")
     work = tmp_path / "work"
     work.mkdir()
-    (work / ".claude").symlink_to(protected, target_is_directory=True)
+    make_dir_link(work / ".claude", protected)
     reads = []
     real = gate.read_claude_settings_bytes
     monkeypatch.setattr(
