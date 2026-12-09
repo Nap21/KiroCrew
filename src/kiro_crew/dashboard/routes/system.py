@@ -201,6 +201,19 @@ def register(app: web.Application) -> None:
     app.router.add_delete(
         "/api/security/denied-commands/user/{id}", handlers.api_denied_command_user_delete
     )
+    # The machine owner's loopback tunnel ports for the ssh-to-self floor; host owner
+    # only, never an agent, app, cron or teammate (handlers/ssh_forwarded_ports.py).
+    from kiro_crew.dashboard.handlers.ssh_forwarded_ports import (
+        api_ssh_forwarded_port_add,
+        api_ssh_forwarded_port_remove,
+    )
+
+    app.router.add_post(
+        "/api/security/denied-commands/ssh-forwarded-ports", api_ssh_forwarded_port_add
+    )
+    app.router.add_delete(
+        "/api/security/denied-commands/ssh-forwarded-ports/{port}", api_ssh_forwarded_port_remove
+    )
     # Owner review of a hand-edited sealed keystone file: owner-gated, CSRF-guarded,
     # never reachable by an agent or MCP tool (handlers/config_pending.py).
     app.router.add_get("/api/security/config-pending", handlers.api_config_pending_list)

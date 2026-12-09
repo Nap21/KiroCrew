@@ -245,8 +245,10 @@ def build_denied_commands_snapshot() -> dict:
         floor_enforced_builtin_command_ids,
         pinned_builtin_command_ids_for_snapshot,
     )
+    from kiro_crew.security.ssh_forwarded_ports import ports_from_state
 
-    state = _denied_state(_read_denied_data())
+    data = _read_denied_data()
+    state = _denied_state(data)
     disable_all = state["disable_all"]
     disabled_ids = set(state["disabled_ids"])
     # Snapshot is surface-agnostic → union pins across ALL profiles so a
@@ -335,6 +337,8 @@ def build_denied_commands_snapshot() -> dict:
         "disable_all": disable_all,
         "effective_count": effective_count,
         "governance_locked": bool(pinned),
+        # The owner's loopback tunnel ports (``handlers.ssh_forwarded_ports``), as the gate reads them.
+        "ssh_forwarded_ports": sorted(ports_from_state(data)),
     }
 
 

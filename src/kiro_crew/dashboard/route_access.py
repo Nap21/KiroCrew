@@ -459,4 +459,13 @@ ROUTES: Final[dict[tuple[str, str], RouteAccess]] = {
     # teammate, never another dashboard session).
     ("GET", "/api/notifications/dnd"): RouteAccess("notifications.dnd.read", UNSTABLE),
     ("PUT", "/api/notifications/dnd"): RouteAccess("notifications.dnd.change", UNSTABLE),
+    # The machine owner's own dashboard session only, never an app, an internal
+    # caller, a cron or a teammate (handlers/ssh_forwarded_ports.py): the loopback
+    # tunnel ports the ssh-to-self floor lets through.
+    ("POST", "/api/security/denied-commands/ssh-forwarded-ports"): RouteAccess(
+        "security.ssh_forwarded_ports.add", UNSTABLE
+    ),
+    ("DELETE", "/api/security/denied-commands/ssh-forwarded-ports/{port}"): RouteAccess(
+        "security.ssh_forwarded_ports.remove", UNSTABLE
+    ),
 }

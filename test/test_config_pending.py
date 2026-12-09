@@ -288,6 +288,65 @@ async def test_apply_runs_the_denied_command_save_rules(edited: dict, reason: st
     )
 
 
+async def _apply_as(leaf: str, path: Path, user: str):
+    async with TestClient(TestServer(_app(_State()))) as client:
+        resp = await client.post(
+            f"/api/security/config-pending/{leaf}/apply",
+            json={"signature": lp.disk_signature(path.read_bytes())},
+            headers={"X-Test-User": user},
+        )
+        return resp.status, await resp.json()
+
+
+@pytest.fixture
+def teammate(monkeypatch: pytest.MonkeyPatch) -> str:
+    """A Shared Crew teammate, who passes the owner gate but is not the machine owner."""
+    from kiro_crew.shared_crew import teammate_access
+
+    monkeypatch.setattr(
+        teammate_access, "teammate_passes_owner_gate", lambda r: r.get("user") == "U_TEAMMATE"
+    )
+    return "U_TEAMMATE"
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [({}, {"ssh_self_forwarded_ports": [2222]}), ({"ssh_self_forwarded_ports": [1053]}, {})],
+    ids=["adds", "removes"],
+)
+async def test_a_teammate_cannot_apply_a_tunnel_port_edit(teammate, before, after) -> None:
+    """The tunnel-port list is the machine owner's alone, on this path as on its own route."""
+    endorsed = _doc(disable_all=False, **before)
+    edited = _doc(disable_all=False, **after)
+    path = _seal("denied_commands.json", endorsed, edited)
+    status, body = await _apply_as("denied_commands.json", path, teammate)
+    assert status == 403, body
+    assert body["code"] == "owner_only"
+    assert lp.endorsed_bytes("denied_commands.json") == endorsed
+    assert [p["leaf"] for p in lp.pending_changes()] == ["denied_commands.json"]
+
+
+async def test_a_teammate_still_applies_an_edit_that_keeps_the_tunnel_ports(teammate) -> None:
+    keep = {"ssh_self_forwarded_ports": [1053]}
+    path = _seal(
+        "denied_commands.json",
+        _doc(disable_all=False, **keep),
+        _doc(disable_all=True, **keep),
+    )
+    status, body = await _apply_as("denied_commands.json", path, teammate)
+    assert status == 200, body
+    assert json.loads(path.read_bytes())["disable_all"] is True
+
+
+async def test_the_owner_applies_a_tunnel_port_edit() -> None:
+    path = _seal(
+        "denied_commands.json", _doc(disable_all=False), _doc(ssh_self_forwarded_ports=[2222])
+    )
+    status, body = await _apply("denied_commands.json", path)
+    assert status == 200, body
+    assert json.loads(path.read_bytes())["ssh_self_forwarded_ports"] == [2222]
+
+
 async def test_a_valid_denied_command_edit_applies_with_its_note_collapsed() -> None:
     rule = {"id": "user-1", "pattern": "^rm -rf", "enabled": True, "note": "no\nwipes"}
     path = _seal("denied_commands.json", _doc(disable_all=False), _doc(user_added=[rule]))

@@ -137,7 +137,9 @@ def test_snapshot_shape_and_defaults(home: Path):
         "disable_all",
         "effective_count",
         "governance_locked",
+        "ssh_forwarded_ports",
     }
+    assert snap["ssh_forwarded_ports"] == []
     assert snap["disable_all"] is False
     assert snap["governance_locked"] is False
     assert len(snap["builtins"]) == _CATALOG_N

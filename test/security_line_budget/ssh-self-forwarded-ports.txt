@@ -1,0 +1,2 @@
++754
+The owner's loopback tunnel ports for the ssh-to-self floor: the new ssh_forwarded_ports reader (726 lines), the shipped-only lift in deny_gate (23 lines) and the refusal note naming the new command (5 lines).
