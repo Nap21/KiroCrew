@@ -301,11 +301,11 @@ async def _send_request(
     }:
         from kiro_crew.agent_sdk.project_mcp_holds import hold_session_params
 
-        params = await hold_session_params(self.backend, self._agent, params)
-        from kiro_crew.acp.claude_aux_settings import hold_aux_claude_settings
-
-        params = await hold_aux_claude_settings(
-            self.backend, params, agent_version=getattr(self, "_agent_version", None) or None
+        params = await hold_session_params(
+            self.backend,
+            self._agent,
+            params,
+            agent_version=getattr(self, "_agent_version", None) or None,
         )
     projection = getattr(self, "_native_skill_projection", None)
     if projection is not None:

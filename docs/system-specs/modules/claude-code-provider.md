@@ -1429,7 +1429,8 @@ folder with no such file, or one the owner approved, sends the envelope it sent 
 A Claude request Crew sends without that envelope (the model-entitlement probe of the
 shared runtime or of a throwaway client) gets the same `settingSources` from the folder's
 hold on the transport, or is refused on an adapter below the floor
-(`acp.claude_aux_settings.hold_aux_claude_settings`, after `hold_session_params`); a
+(`acp.claude_aux_settings.aux_claude_settings`, run inside `hold_session_params`'s
+Claude arm, so the Kiro construction path gains no step, H13); a
 request that already names `settingSources` is left as it is.
 Only a session that holds a file needs the session options for it, so an adapter below
 `CLAUDE_ACP_SETTING_SOURCES_MIN_VERSION` refuses only that session

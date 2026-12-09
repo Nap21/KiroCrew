@@ -13,7 +13,6 @@ whose folder holds nothing gets no change.
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 from kiro_crew.agent_sdk.backends import ACP_BACKENDS_SEED_LOCAL_SETTINGS
@@ -43,18 +42,19 @@ def _apply(params: dict[str, Any], agent_version: str | None) -> dict[str, Any]:
     return {**params, "_meta": meta}
 
 
-async def hold_aux_claude_settings(
+def aux_claude_settings(
     backend: str, params: dict[str, Any], *, agent_version: str | None = None
 ) -> dict[str, Any]:
     """*params* with the folder's project-settings hold, when it is a bare Claude request.
 
     *agent_version* is the adapter's reported version, when the caller has one; below
-    the ``settingSources`` floor a held folder's request is refused. Blocking reads run
-    off the loop.
+    the ``settingSources`` floor a held folder's request is refused. Blocking: it runs
+    inside ``project_mcp_holds.hold_session_params``'s thread, so a session on another
+    backend never reaches it.
     """
     if backend not in ACP_BACKENDS_SEED_LOCAL_SETTINGS or not params.get("cwd"):
         return params
     options = ((params.get("_meta") or {}).get("claudeCode") or {}).get("options") or {}
     if "settingSources" in options:
         return params
-    return await asyncio.to_thread(_apply, params, agent_version)
+    return _apply(params, agent_version)

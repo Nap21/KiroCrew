@@ -9,10 +9,12 @@ from unittest.mock import AsyncMock
 import pytest
 from acp_runtime_helpers import _make_runtime
 
+import kiro_crew.acp.claude_aux_settings as claude_aux
+import kiro_crew.agent_sdk.project_mcp_holds as holds
 import kiro_crew.project_hooks_consent as consent
 from kiro_crew.acp.claude_aux_settings import (
     ClaudeAuxSettingsUnroutable,
-    hold_aux_claude_settings,
+    aux_claude_settings,
 )
 from kiro_crew.acp.client import AcpClient
 
@@ -80,18 +82,40 @@ async def test_the_direct_client_model_probe_leaves_a_held_tier_out(monkeypatch,
     assert _sources(frame["params"]) == ["user", "local"]
 
 
-@pytest.mark.asyncio
-async def test_an_envelope_that_names_its_sources_or_holds_nothing_is_unchanged(held, tmp_path):
+def test_an_envelope_that_names_its_sources_or_holds_nothing_is_unchanged(held, tmp_path):
     named = {"cwd": held, "_meta": {"claudeCode": {"options": {"settingSources": ["user"]}}}}
-    assert await hold_aux_claude_settings("claude", named) is named
+    assert aux_claude_settings("claude", named) is named
     empty = tmp_path / "empty"
     empty.mkdir()
     bare = {"cwd": str(empty)}
-    assert await hold_aux_claude_settings("claude", bare) is bare
-    assert await hold_aux_claude_settings("kas", {"cwd": held}) == {"cwd": held}
+    assert aux_claude_settings("claude", bare) is bare
+    assert aux_claude_settings("kas", {"cwd": held}) == {"cwd": held}
+
+
+def test_an_old_adapter_refuses_a_held_folder_s_bare_request(held):
+    with pytest.raises(ClaudeAuxSettingsUnroutable):
+        aux_claude_settings("claude", {"cwd": held}, agent_version="0.80.0")
 
 
 @pytest.mark.asyncio
-async def test_an_old_adapter_refuses_a_held_folder_s_bare_request(held):
+async def test_a_bare_claude_request_gets_the_hold_through_the_session_hold(held):
+    params = await holds.hold_session_params("claude", "worker", {"cwd": held})
+    assert _sources(params) == ["user", "local"]
     with pytest.raises(ClaudeAuxSettingsUnroutable):
-        await hold_aux_claude_settings("claude", {"cwd": held}, agent_version="0.80.0")
+        await holds.hold_session_params("claude", "worker", {"cwd": held}, agent_version="0.80.0")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["", "kas"])
+async def test_a_kiro_session_never_reaches_the_claude_settings_step(
+    _floor_monkeypatch, held, backend
+):
+    # H13: a Kiro session's hold step never calls the Claude settings step.
+    reached = []
+    _floor_monkeypatch.setattr(
+        claude_aux, "aux_claude_settings", lambda *a, **kw: reached.append(a) or a[1]
+    )
+    _floor_monkeypatch.setattr(holds, "_apply_session_hold", lambda _b, _a, params: params)
+    params = {"cwd": held}
+    assert await holds.hold_session_params(backend, "worker", params) is params
+    assert reached == []
