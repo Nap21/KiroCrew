@@ -450,6 +450,13 @@ def _crew_choice(key: str, seen: list[_Scanned] | None) -> str | None:
             choice = doc.get("folders", {}).get(key)
             if choice != ON:
                 return choice
+            stored = doc.get("hook_fingerprints", {}).get(key)
+            # An ``on`` given to the Claude tier alone keeps the KAS choice it found:
+            # none, or an earlier off. Decided before the scan, so it is never a yes.
+            if stored == _KAS_UNSET:
+                return None
+            if stored == _KAS_OFF:
+                return OFF
             try:
                 scanned = _scan(key)
                 current = _digest(scanned)
@@ -458,10 +465,6 @@ def _crew_choice(key: str, seen: list[_Scanned] | None) -> str | None:
                 if seen is not None:
                     seen[:] = [_INCOMPLETE]  # recorded, so a gating read still sees it
                 return STALE
-            stored = doc.get("hook_fingerprints", {}).get(key)
-            if stored == _KAS_UNSET:
-                # An ``on`` given to the Claude tier alone: no Crew choice for KAS.
-                return None
     except StoreUnreadable:
         logger.warning("project-hooks consent store is unreadable; project hooks stay off")
         return UNREADABLE
