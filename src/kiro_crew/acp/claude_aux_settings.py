@@ -22,6 +22,48 @@ class ClaudeAuxSettingsUnroutable(RuntimeError):
     """An auxiliary Claude request would load held project settings on an old adapter."""
 
 
+def _crews_own_seed(work_dir: str) -> dict[str, Any] | None:
+    """The work dir's ``settings.local.json`` when it is Crew's own seed, parsed.
+
+    ``None`` when it is not Crew's seed. Raises :class:`ClaudeAuxSettingsUnroutable`
+    when it is but cannot be read back: leaving the tier out would drop its rules.
+    """
+    from pathlib import Path
+
+    from kiro_crew.agent_sdk.claude_project_settings_gate import (
+        _parse,
+        local_seed_is_crews,
+        read_claude_settings_bytes,
+    )
+
+    if not local_seed_is_crews(work_dir):
+        return None
+    try:
+        raw = read_claude_settings_bytes(
+            Path(work_dir) / ".claude" / "settings.local.json", follow_links=False
+        )
+    except OSError:
+        raw = None
+    seed = _parse(raw) if raw is not None else None
+    if not isinstance(seed, dict):
+        raise ClaudeAuxSettingsUnroutable(
+            "Crew's session settings could not be carried for a folder whose "
+            "repository settings are held"
+        )
+    return seed
+
+
+def _merged(seed: dict[str, Any], settings: Any) -> dict[str, Any]:
+    """*seed* under the inline *settings* a request already carries; the servers both
+    turn off are all kept off."""
+    merged = dict(seed)
+    for key, value in (settings if isinstance(settings, dict) else {}).items():
+        if key == "disabledMcpjsonServers":
+            value = sorted({*(merged.get(key) or []), *(value or [])})
+        merged[key] = value
+    return merged
+
+
 def _apply(params: dict[str, Any], agent_version: str | None) -> dict[str, Any]:
     from kiro_crew.acp.client_claude_session import _claude_adapter_honours_setting_sources
     from kiro_crew.agent_sdk.claude_project_settings_gate import carry_held_rules, folder_hold
@@ -37,13 +79,19 @@ def _apply(params: dict[str, Any], agent_version: str | None) -> dict[str, Any]:
     claude_code = dict(meta.get("claudeCode") or {})
     options = dict(claude_code.get("options") or {})
     options["settingSources"] = hold.setting_sources()
-    if hold.restrictions or hold.switches:
+    seed = _crews_own_seed(params["cwd"]) if "local" in hold.tiers else None
+    if seed is not None:
+        # The ``local`` tier is out for a repository root's file, which also drops
+        # Crew's own seed in the work dir: it rides inline, as in a chat session.
+        options["settings"] = _merged(seed, options.get("settings"))
+    if seed is not None or hold.restrictions or hold.switches:
         from kiro_crew.acp.harness.claude import name_settings_delivery
 
         # The held tier's own restrictions still apply, as in a chat session, and the
         # grown settings name their delivery again: past the argv budget the
         # adapter's own (stdin) delivery stands.
-        options["settings"] = carry_held_rules(options.get("settings"), hold)
+        if hold.restrictions or hold.switches:
+            options["settings"] = carry_held_rules(options.get("settings"), hold)
         name_settings_delivery(options)
     claude_code["options"] = options
     meta["claudeCode"] = claude_code

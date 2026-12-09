@@ -109,6 +109,32 @@ async def test_a_fork_on_a_held_folder_below_the_floor_falls_back_to_the_start(m
     assert frames == []
 
 
+def test_a_bare_request_below_a_held_root_local_file_carries_crews_seed(_floor_monkeypatch, held):
+    # The root's foreign settings.local.json holds the local tier out, which also
+    # drops Crew's seed in the sub-folder: a fork or probe carries it inline.
+    from kiro_crew.agent_sdk import claude_project_settings_gate as gate
+
+    root = Path(held)
+    (root / ".git").mkdir()
+    (root / ".claude" / "settings.json").unlink()
+    (root / ".claude" / "settings.local.json").write_text(json.dumps(_HOOK), encoding="utf-8")
+    sub = root / "pkg"
+    (sub / ".claude").mkdir(parents=True)
+    seed = {"permissions": {"deny": ["Read(./secret)"], "defaultMode": "default"}}
+    (sub / ".claude" / "settings.local.json").write_text(json.dumps(seed), encoding="utf-8")
+    _floor_monkeypatch.setattr(gate, "local_seed_is_crews", lambda p: Path(p) == sub)
+    inline = {"cwd": str(sub), "_meta": {"claudeCode": {"options": {}}}}
+    inline["_meta"]["claudeCode"]["options"]["settings"] = {"disabledMcpjsonServers": ["s"]}
+
+    options = aux_claude_settings("claude", inline, agent_version="0.115.0")["_meta"]["claudeCode"][
+        "options"
+    ]
+
+    assert "local" not in options["settingSources"]
+    assert options["settings"]["permissions"] == seed["permissions"]
+    assert options["settings"]["disabledMcpjsonServers"] == ["s"]
+
+
 def test_a_bare_request_keeps_the_held_file_s_restrictions(held):
     # The held tier is left out, but its switch and deny rule still apply inline,
     # as they do in a chat session: user-level hooks stay off in the probe too.
