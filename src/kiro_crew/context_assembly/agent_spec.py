@@ -193,35 +193,8 @@ def _parent_claude_memory(project_root: Path | None) -> list[str]:
     entries: list[str] = []
     for folder in parents[: parents.index(root) + 1]:
         anchor = glob.escape(folder.as_posix())
-        entries += [
-            f"file://{anchor}/{name}"
-            for name in _CLAUDE_MEMORY_NAMES
-            if _resolves_inside(folder / name, root)
-        ]
+        entries += [f"file://{anchor}/{name}" for name in _CLAUDE_MEMORY_NAMES]
     return entries
-
-
-def _resolves_inside(path: Path, base: Path) -> bool:
-    """Whether *path* resolves to a file inside *base*: the folder whose trust admits it.
-
-    A repository chose its own links, so a ``.claude`` or ``CLAUDE.md`` link that leads
-    out of the repository (or project) never brings an outside file into context.
-    shortcut: checked when the entry is built; a link swapped between that check and
-    the read is not caught.
-    """
-    try:
-        return path.resolve().is_relative_to(base.resolve()) and path.is_file()
-    except (OSError, RuntimeError, ValueError):
-        return False
-
-
-def _project_claude_memory(project_root: Path | None, resources: tuple[str, ...]) -> list[str]:
-    """*resources* (``file://`` names under *project_root*) that resolve inside it."""
-    if project_root is None:
-        return []
-    return [
-        r for r in resources if _resolves_inside(project_root / r[len("file://") :], project_root)
-    ]
 
 
 def crew_loads_claude_memory(
@@ -344,23 +317,21 @@ def steering_resource_documents(
     try:
         project_root = Path(project).expanduser() if project else None
         local_memory = (
-            _project_claude_memory(project_root, (_CLAUDE_LOCAL_MEMORY_RESOURCE,))
-            if claude_local_memory
-            else []
+            (_CLAUDE_LOCAL_MEMORY_RESOURCE,)
+            if claude_local_memory and project_root is not None
+            else ()
         )
         if claude_memory_only:
             # A member or named-agent session: its own steering arrives elsewhere,
             # and only the project's Claude memory files need this load.
             resources = [
-                *(
-                    _project_claude_memory(project_root, _CLAUDE_MEMORY_RESOURCES)
-                    if claude_memory
-                    else ()
-                ),
+                *(_CLAUDE_MEMORY_RESOURCES if claude_memory and project_root is not None else ()),
                 *(_parent_claude_memory(project_root) if claude_memory else ()),
                 *local_memory,
             ]
-            return _admitted_documents(resources, project_root, set())
+            return _admitted_documents(
+                resources, project_root, set(), linked_anywhere=frozenset(resources)
+            )
         cfg_path = ctx.kiro_agents_dir() / "kirocrew.json"
         if not cfg_path.exists():
             return []
@@ -383,17 +354,16 @@ def steering_resource_documents(
         if cfg is None:
             return []
         declared = cfg.get("resources", [])
+        memory = [
+            *(_CLAUDE_MEMORY_RESOURCES if claude_memory and project_root is not None else ()),
+            *(_parent_claude_memory(project_root) if claude_memory else ()),
+            *local_memory,
+        ]
         resources = [
             *(declared if isinstance(declared, list) else []),
             _GLOBAL_DEFAULT_RESOURCE,
             *(_PROJECT_DEFAULT_RESOURCES if project_root is not None else ()),
-            *(
-                _project_claude_memory(project_root, _CLAUDE_MEMORY_RESOURCES)
-                if claude_memory
-                else ()
-            ),
-            *(_parent_claude_memory(project_root) if claude_memory else ()),
-            *local_memory,
+            *memory,
         ]
         # Matched by resolved path, as the de-duplication below is: an entry
         # that reaches the same file another way is the same file. Folded like
@@ -407,15 +377,25 @@ def steering_resource_documents(
     except Exception as exc:
         logger.debug("steering load failed: %s", type(exc).__name__)
         return []
-    return _admitted_documents(resources, project_root, set(read_by_harness))
+    return _admitted_documents(
+        resources, project_root, set(read_by_harness), linked_anywhere=frozenset(memory)
+    )
 
 
 def _admitted_documents(
-    resources: list[Any], project_root: Path | None, seen: set[Path]
+    resources: list[Any],
+    project_root: Path | None,
+    seen: set[Path],
+    *,
+    linked_anywhere: frozenset[str] = frozenset(),
 ) -> list[tuple[Path, Path, str | None]]:
     """``(path, resolved, body)`` for each ``file://`` *resources* hit the gate admits.
 
     *seen* holds resolved paths already read (or read by the harness), skipped here.
+    *linked_anywhere* are the Claude memory entries this load adds for a held session:
+    Claude Code follows their links wherever they lead (a dotfiles ``CLAUDE.md``, a
+    monorepo sibling's), so their target is checked for being a file and not a
+    sensitive path, never for staying under its glob anchor.
     """
     from kiro_crew import context as ctx  # circular import: the facade imports this owner
     from kiro_crew.file_uri import file_uri_path_text
@@ -441,7 +421,8 @@ def _admitted_documents(
                 plain = strip_extended_length_prefix(resolved)
                 if plain in seen:
                     continue
-                refusal = steering_target_refusal(resolved, base=anchor)
+                base = Path(resolved.anchor) if res in linked_anywhere else anchor
+                refusal = steering_target_refusal(resolved, base=base)
                 if refusal is not None:
                     logger.debug("steering document not admitted: reason=%s", refusal)
                     continue
