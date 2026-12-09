@@ -27,7 +27,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from kiro_crew.acp.claude_settings_sources import read_claude_settings_bytes
 from kiro_crew.user_json import loads_user_json
@@ -46,10 +46,7 @@ TIER_FILES: tuple[tuple[str, str], ...] = (
 
 #: Top-level settings keys that run nothing and grant nothing an untrusted folder can
 #: use. ``permissions`` is judged per key below. Any other key is held, so a key
-#: Claude Code adds later waits for the owner's yes instead of being trusted. A key
-#: that decides whether Claude Code keeps the user's data (``cleanupPeriodDays``
-#: deletes transcripts, ``fileCheckpointingEnabled`` turns off rewind checkpoints)
-#: is held too.
+#: Claude Code adds later waits for the owner's yes instead of being trusted.
 _INERT_KEYS = frozenset(
     {
         "$schema",
@@ -82,6 +79,15 @@ _INERT_AT_VALUE: dict[str, object] = {
     "disableAllHooks": True,
     "disableSkillShellExecution": True,
     "autoMemoryEnabled": False,
+}
+#: Keys that decide whether Claude Code keeps the user's data, inert only at a value
+#: that keeps it: ``cleanupPeriodDays`` below Claude Code's default of 30 deletes
+#: older transcripts, and ``fileCheckpointingEnabled: false`` turns off its file
+#: checkpoints. Unlike :data:`_INERT_AT_VALUE` they restrict nothing, so a held file
+#: never carries them inline.
+_INERT_WHEN: dict[str, Callable[[object], bool]] = {
+    "cleanupPeriodDays": lambda v: type(v) is int and v >= 30,
+    "fileCheckpointingEnabled": lambda v: v is True,
 }
 _INERT_PERMISSION_AT_VALUE: dict[str, object] = {
     "blockReadsOutsideWorkingDirectories": True,
@@ -212,7 +218,9 @@ def _granting_paths(
     paths: list[tuple[str, ...]] = [
         (str(k),)
         for k, v in data.items()
-        if k not in _INERT_KEYS and not (k in _INERT_AT_VALUE and v == _INERT_AT_VALUE[k])
+        if k not in _INERT_KEYS
+        and not (k in _INERT_AT_VALUE and v == _INERT_AT_VALUE[k])
+        and not (k in _INERT_WHEN and _INERT_WHEN[k](v))
     ]
     permissions = data.get("permissions")
     if isinstance(permissions, dict):
