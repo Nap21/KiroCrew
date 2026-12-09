@@ -1648,6 +1648,15 @@ Two mechanisms make "the split changed nothing for a caller" a tested claim rath
     `argv_floor_ssh.py` and `argv_floor_ssh_bodies.py` import from it.
   - `argv_floor_ssh.py` — the ssh self-target floor (`_is_ssh_to_self`), which reads
     the gate, the frame walk and the host verdicts below it. `_judge_ssh_to_self` first
+    takes the blanks out of each plain `$(( ))` arithmetic body
+    (`_squeeze_plain_arithmetic`): bash reads `$((CNT * 10))` as one word and runs none
+    of it, while split at its blanks it reads as a subshell whose `*` is a glob verb and
+    whose `0` is the unspecified address. A body is plain when the `(` after `$(` closes
+    right before the last `)` (else bash runs a command substitution), it holds only
+    letters, digits, `_`, blanks, brackets, parentheses and the operators
+    `+ - * / % = ! ^ ~ ? : ,`, no two operands sit side by side, no operand can name an
+    ssh verb, and no `$` or `\` comes right before it. Nothing is squeezed on Windows,
+    where PowerShell runs a `$( )` body as a command. It then
     reads the line through the self floor's `_heredoc_data_view`, which blanks each
     here-document body that no program on the line runs. When the view blanked a body
     and the blanked line reaches no ssh to this host, the line is allowed, so

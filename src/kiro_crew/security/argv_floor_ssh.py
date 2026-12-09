@@ -979,6 +979,85 @@ def _ssh_to_self_union(text_lower: str, own_line: bool, raw_text: "str | None") 
     return False
 
 
+#: What a plain arithmetic body may hold: digits, letters, ``_``, blanks, ``( ) [ ]``
+#: and operators that start no redirection, list or substitution in any shell.
+_PLAIN_ARITH_CHARS = frozenset("0123456789abcdefghijklmnopqrstuvwxyz_ \t+-*/%=!^~?:,()[]")
+#: Two operands with only blanks between them: a command and its argument, not math.
+_ARITH_SIDE_BY_SIDE_RE = re.compile(r"[\w\]][ \t]+[\w\[]")
+_ARITH_OPERAND_RE = re.compile(r"[\w\[\]]+")
+
+
+def _plain_arithmetic_end(text: str, at: int) -> "int | None":
+    """Where the plain arithmetic body starting at *at* (just past ``$((``) ends, or None.
+
+    The ``(`` before *at* must close right before the ``)`` that ends ``$(``, as bash
+    requires (``$((a) + (b))`` is a command substitution); the body is plain as
+    :func:`_squeeze_plain_arithmetic` says.
+    """
+    depth = 0
+    for i in range(at, len(text)):
+        ch = text[i]
+        if ch not in _PLAIN_ARITH_CHARS:
+            return None
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            if depth == 0:
+                break
+            depth -= 1
+    else:
+        return None
+    body = text[at:i]
+    if not text.startswith(")", i + 1) or _ARITH_SIDE_BY_SIDE_RE.search(body):
+        return None
+    if any(_ssh_family_verbs(word) for word in _ARITH_OPERAND_RE.findall(body)):
+        return None
+    return i
+
+
+def _squeeze_plain_arithmetic(text_lower: str, raw_text: "str | None") -> "tuple[str, str | None]":
+    """*text_lower* and *raw_text* with the blanks taken out of each plain ``$(( ))`` body.
+
+    bash, zsh, ksh and dash read ``$((X))`` as one word and run no word of *X*, so
+    ``$((CNT * 10))`` multiplies. Split at its blanks, *X* reads as a subshell whose
+    ``*`` is a glob verb and whose ``0`` is the unspecified address. A body is plain
+    when :func:`_plain_arithmetic_end` finds its end, no ``$`` or ``\\`` comes right
+    before the ``$((``, and no operand in it can name an ssh verb. PowerShell runs a
+    ``$( )`` body as a command, so nothing changes on Windows, nor where *raw_text* is
+    not *text_lower* in another case.
+    """
+    from kiro_crew import platform_compat
+
+    if (
+        "$((" not in text_lower
+        or platform_compat.IS_WINDOWS
+        or (raw_text is not None and raw_text.lower() != text_lower)
+        or (raw_text is not None and len(raw_text) != len(text_lower))
+    ):
+        return text_lower, raw_text
+    cuts: "list[tuple[int, int]]" = []
+    start = text_lower.find("$((")
+    while start >= 0:
+        escaped = start > 0 and text_lower[start - 1] in "$\\"
+        end = None if escaped else _plain_arithmetic_end(text_lower, start + 3)
+        if end is None:
+            start = text_lower.find("$((", start + 1)
+            continue
+        cuts.append((start + 3, end))
+        start = text_lower.find("$((", end)
+    if not cuts:
+        return text_lower, raw_text
+
+    def _squeezed(text: str) -> str:
+        out, pos = [], 0
+        for begin, end in cuts:
+            out += [text[pos:begin], text[begin:end].replace(" ", "").replace("\t", "")]
+            pos = end
+        return "".join(out) + text[pos:]
+
+    return _squeezed(text_lower), None if raw_text is None else _squeezed(raw_text)
+
+
 def _judge_ssh_to_self(
     text_lower: str, own_line: bool, raw_text: "str | None" = None, exact_vars: bool = True
 ) -> bool:
@@ -1024,6 +1103,7 @@ def _judge_ssh_to_self(
     # One simple ``gh search`` line runs only gh, which runs none of its words.
     if own_line and raw_text is not None and _argv_rules.is_one_plain_gh_search_line(raw_text):
         return False
+    text_lower, raw_text = _squeeze_plain_arithmetic(text_lower, raw_text)
     # A here-document body that no program on the line runs is data, not argv: the
     # self floor's view blanks it, and the line read that way may allow. The view
     # reads neither a ``\r`` (it drops one from a tag but not from the closing line,

@@ -1,0 +1,2 @@
++85
+The ssh-to-self floor reads a plain $(( )) arithmetic body as one word: the body scan (_plain_arithmetic_end), the squeeze of its blanks before the walk (_squeeze_plain_arithmetic) with its Windows and case guards, and the facade names.
