@@ -356,7 +356,9 @@ class DiscordRenderer(Renderer):
         self._buf = []
         self._segment_uploads_safe = True
         self._delivery_text = None
-        if sealed:
+        # A bubble that sealed nothing shows only the tool line, posted before the steer:
+        # the answer goes in a new message below the steer, not into that bubble.
+        if sealed or self._stream_mid is not None:
             self._open_new_message()
 
     async def _rotate_on_length(self) -> None:
@@ -891,7 +893,7 @@ class DiscordRenderer(Renderer):
 
         A bubble still showing Stop is cleared before a new one gets it, so at most
         one message carries the button: that bubble's seal edit failed and its text
-        went out as a fresh send instead.
+        went out as a fresh send instead, or it showed only the tool line at a steer.
         """
         if self._finalized or self._context_source is None or not self._session_key:
             return None
@@ -907,9 +909,10 @@ class DiscordRenderer(Renderer):
     async def _clear_stop_button(self) -> None:
         """Best-effort: take the Stop button off the message still showing it.
 
-        Only reached for a bubble whose seal or finalize edit did not land, since a
-        landed one replaced the button. Harmless when it fails too: the nonce is
-        retired at turn end, so a press on a leftover button stops nothing.
+        Only reached for a bubble no landed seal or finalize edit replaced: that edit
+        failed, or a steer left the bubble showing only the tool line. Harmless when it
+        fails too: the nonce is retired at turn end, so a press on a leftover button
+        stops nothing.
         """
         mid, self._stop_mid = self._stop_mid, None
         if mid is None:
