@@ -347,9 +347,23 @@ def _hook_commands(data: dict[str, Any]) -> tuple[tuple[str, str], ...]:
                 found.append((str(event), shown(group)))
                 continue
             for entry in entries:
-                command = entry.get("command") if isinstance(entry, dict) else None
-                found.append((str(event), command if isinstance(command, str) else shown(entry)))
+                found.append((str(event), _bare_command(entry) or shown(entry)))
     return tuple(found)
+
+
+#: Fields of a ``command`` hook entry that change nothing about what it runs, so
+#: an entry made only of these and its ``command`` is shown as the command alone.
+_PLAIN_COMMAND_FIELDS = frozenset({"type", "command", "timeout"})
+
+
+def _bare_command(entry: object) -> str | None:
+    """*entry*'s ``command`` when that is all it does, else ``None`` (it is shown as
+    its JSON, so a ``url`` or any other field reaches the row too)."""
+    if not isinstance(entry, dict) or not isinstance(entry.get("command"), str):
+        return None
+    if entry.get("type", "command") != "command" or set(entry) - _PLAIN_COMMAND_FIELDS:
+        return None
+    return str(entry["command"])
 
 
 def _values(data: dict[str, Any], *, local_untrusted: bool = False) -> tuple[tuple[str, str], ...]:

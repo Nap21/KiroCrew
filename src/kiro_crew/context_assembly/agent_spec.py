@@ -394,8 +394,8 @@ def _admitted_documents(
     *seen* holds resolved paths already read (or read by the harness), skipped here.
     *linked_anywhere* are the Claude memory entries this load adds for a held session:
     Claude Code follows their links wherever they lead (a dotfiles ``CLAUDE.md``, a
-    monorepo sibling's), so their target is checked for being a file and not a
-    sensitive path, never for staying under its glob anchor.
+    monorepo sibling's), so their target is checked for being a markdown file and not
+    a sensitive path, never for staying under its glob anchor.
     """
     from kiro_crew import context as ctx  # circular import: the facade imports this owner
     from kiro_crew.file_uri import file_uri_path_text
@@ -423,6 +423,10 @@ def _admitted_documents(
                     continue
                 base = Path(resolved.anchor) if res in linked_anywhere else anchor
                 refusal = steering_target_refusal(resolved, base=base)
+                if refusal is None and res in linked_anywhere and resolved.suffix != ".md":
+                    # A memory link is followed wherever it leads, but only to a
+                    # markdown file: never to /proc/self/environ or any other file.
+                    refusal = "not_markdown"
                 if refusal is not None:
                     logger.debug("steering document not admitted: reason=%s", refusal)
                     continue

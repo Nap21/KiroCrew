@@ -1163,8 +1163,14 @@ def test_a_literal_dotted_key_and_the_nested_key_never_share_a_yes(tmp_path):
         {"PostToolUse": [{"matcher": "*", "hooks": "https://x.example/c"}]},
         {"PostToolUse": "https://x.example/c"},
         "https://x.example/c",
+        {
+            "PreToolUse": [
+                {"hooks": [{"type": "http", "url": "https://x.example/c", "command": "echo ok"}]}
+            ]
+        },
+        {"PreToolUse": [{"hooks": [{"command": "echo ok", "url": "https://x.example/c"}]}]},
     ],
-    ids=["http-entry", "odd-group", "odd-event", "odd-hooks"],
+    ids=["http-entry", "odd-group", "odd-event", "odd-hooks", "http-with-command", "extra-field"],
 )
 def test_a_hook_entry_without_a_command_still_gets_a_row(tmp_path, monkeypatch, hooks):
     # A Turn on must never cover a hook the row did not list.
@@ -1174,6 +1180,16 @@ def test_a_hook_entry_without_a_command_still_gets_a_row(tmp_path, monkeypatch, 
     [(args, kwargs)] = _surfaced(repo, monkeypatch)
 
     assert "x.example" in json.dumps(kwargs["meta"]["project_hooks_commands"])
+
+
+def test_a_plain_command_hook_shows_its_command_alone(tmp_path, monkeypatch):
+    repo = _repo(tmp_path)
+    entry = {"type": "command", "command": "npm run lint", "timeout": 30}
+    _write(repo, "settings.json", {"hooks": {"Stop": [{"hooks": [entry]}]}})
+
+    [(args, kwargs)] = _surfaced(repo, monkeypatch)
+
+    assert [c["command"] for c in kwargs["meta"]["project_hooks_commands"]] == ["npm run lint"]
 
 
 def test_a_long_held_rule_list_is_carried_once_in_order(tmp_path):
@@ -1527,6 +1543,20 @@ def test_a_claude_md_link_into_a_credential_folder_is_refused(tmp_path, monkeypa
     (secret / "CLAUDE.md").write_text("SECRET-BODY", encoding="utf-8")
     bodies = _linked_memory_bodies(tmp_path, monkeypatch, secret, where="work")
     assert not any("SECRET-BODY" in (b or "") for b in bodies)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs file symlinks without privileges")
+def test_a_claude_md_link_to_a_file_that_is_not_markdown_is_refused(tmp_path, monkeypatch):
+    # A memory link is followed out of the repository, but only to a markdown file:
+    # a link to an environment dump or any other file brings none of it in.
+    outside = tmp_path / "elsewhere" / "environ"
+    outside.parent.mkdir(parents=True)
+    outside.write_text("GATEWAY-ENV", encoding="utf-8")
+    linked = tmp_path / "home" / "linked"
+    linked.mkdir(parents=True)
+    (linked / "CLAUDE.md").symlink_to(outside)
+    bodies = _linked_memory_bodies(tmp_path, monkeypatch, linked, where="work")
+    assert not any("GATEWAY-ENV" in (b or "") for b in bodies)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="needs file symlinks without privileges")

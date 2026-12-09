@@ -1462,7 +1462,7 @@ repository root ride too (`_parent_claude_memory`; none outside a repository, no
 never at or above home; folder names are glob-escaped). A linked memory file is
 followed wherever it leads, as Claude Code follows it (a dotfiles `CLAUDE.md`, a
 monorepo sibling's), and read through the same size-bounded reader; only a target the
-sensitive-path check refuses, or one that is not a file, is skipped
+sensitive-path check refuses, or one that is not a markdown (`.md`) file, is skipped
 (`_admitted_documents(linked_anywhere=...)`).
 Their `@` imports are not expanded, and `.claude/rules` is not
 carried. Skills, commands and sub-agents stay off until the owner's yes: Claude Code
@@ -1497,8 +1497,10 @@ rows it lists (`HeldFile.digest`); its Turn on sends them back as `prints`, a Cl
 turn-on without them is 400, `set_choice` refuses one whose files differ now, or an
 empty `prints` on a folder that holds a file (`ChoiceStale`, 409
 `project_hooks_consent_stale`), and the yes covers only the files
-the row listed. Every hook entry gets a row: one with no string `command` (an `http`
-hook) or of another shape is shown as its JSON. The digests are part of the row's once-per-chat mark,
+the row listed. Every hook entry gets a row: a plain `command` hook (only `type:
+"command"`, `command` and `timeout`) shows its command, and any other entry (an `http`
+hook, one with any other field beside its `command`, or another shape) is shown as its
+JSON. The digests are part of the row's once-per-chat mark,
 so a changed file shows a new row. A folder whose held file the row cannot show
 (`UNREADABLE`, `TOO_LARGE`, `SENSITIVE`) gets a row with no Turn on that names
 `kirocrew project-settings allow <folder>`, as a row with too many rows does. The CLI is
