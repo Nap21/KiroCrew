@@ -547,6 +547,15 @@ A notice the cap evicts is still counted for its session in
 `_CONTRADICTION_NOTICES_DROPPED` (at most the same cap of sessions) and reaches it as
 `swept_dropped`, printed as a count of removals whose details were not kept; a count
 that cap evicts is logged as a warning.
+
+**A save into a full JSONL store names the rows the row cap evicted.** When the
+JSONL store is at `_MAX_LESSONS_TOTAL` and the insert drops an OLDER row
+(`_prune_to_total`), `POST /api/lessons` still answers `inserted` and adds
+`evicted`: the evicted rules, redacted like `superseded`. It is kept apart from
+`superseded` because the new rule did not conflict with these rows; the store
+was full. The field is omitted when nothing was evicted, and the vector store,
+which has no row cap, never sends it. `learn_add` and remember-and-pin print it
+as a REMOVED warning.
 Only that internal caller takes a notice, since it is the one reader that prints it: an
 app or the Memory tab reading with the same key leaves it pending. A session that makes
 no later lesson call, and a client that stopped waiting before the route answered, never
