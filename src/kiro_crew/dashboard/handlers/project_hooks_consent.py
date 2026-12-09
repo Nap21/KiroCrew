@@ -94,13 +94,17 @@ _TIERS = frozenset({"kas", "claude"})
 
 
 def _claude_settings_load(folder: str) -> bool:
-    """Whether every Claude settings file of *folder* itself loads: none is held."""
+    """Whether *folder*'s Claude settings files load: none of its own is held, or the
+    owner's yes still covers every file it was given to (a repository root's row from a
+    sub-folder session lists only the root's ``settings.local.json``)."""
     from kiro_crew.agent_sdk.claude_project_settings_gate import folder_hold
 
     key = project_hooks_consent.folder_key(folder)
-    return not any(
+    if not any(
         project_hooks_consent.folder_key(f.folder) == key for f in folder_hold(folder).files
-    )
+    ):
+        return True
+    return project_hooks_consent.claude_settings_covered(folder)
 
 
 def _folder_state(folder: str, tier: str = "kas") -> dict | None:

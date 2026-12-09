@@ -117,6 +117,46 @@ async def test_a_kas_fingerprint_binds_the_kas_yes_and_never_the_claude_one(layo
     assert consent.hooks_enabled(checkout) == (False, "")
 
 
+@pytest.mark.asyncio
+async def test_a_root_row_from_a_sub_folder_reads_back_on_after_its_yes(layout):
+    # A sub-folder session's row lists the repository root's settings.local.json
+    # alone; after its Turn on the card reads back on, though the root's own
+    # settings.json (which that session never loads) is still held.
+    from kiro_crew.agent_sdk.claude_project_settings_gate import folder_hold
+    from kiro_crew.dashboard.handlers.project_hooks_consent import (
+        api_project_hooks_consent_get,
+        api_project_hooks_consent_put,
+    )
+
+    _home, _user, root = layout
+    (root / ".git").mkdir(exist_ok=True)
+    _claude_settings(root)
+    local = root / ".claude" / "settings.local.json"
+    local.write_text(json.dumps({"env": {"A": "1"}}), encoding="utf-8")
+    sub = root / "sub"
+    sub.mkdir()
+    [row] = folder_hold(sub).files
+    assert Path(row.path).name == "settings.local.json"
+    prints = {
+        n: d
+        for n, d in consent.claude_settings_prints(consent.folder_key(root)).items()
+        if n == "settings.local.json"
+    }
+
+    async def read() -> bool:
+        req = _request()
+        req.query = {"folder": str(root), "tier": "claude"}
+        return json.loads((await api_project_hooks_consent_get(req)).body)["enabled"]
+
+    assert await read() is False
+    body = {"folder": str(root), "enabled": True, "tier": "claude", "prints": prints}
+    assert (await api_project_hooks_consent_put(_request(body=body))).status == 200
+    assert folder_hold(sub).files == ()
+    assert await read() is True
+    local.write_text(json.dumps({"env": {"A": "2"}}), encoding="utf-8")
+    assert await read() is False
+
+
 def test_a_claude_yes_keeps_the_kas_choice_it_found(layout):
     # No Crew choice: kiro-cli's trust still decides KAS. An earlier KAS off stays off.
     home, _user, checkout = layout
