@@ -48,7 +48,9 @@ def aux_claude_settings(
     """*params* with the folder's project-settings hold, when it is a bare Claude request.
 
     *agent_version* is the adapter's reported version, when the caller has one; below
-    the ``settingSources`` floor a held folder's request is refused. Blocking: it runs
+    the ``settingSources`` floor a held folder's request is refused, and so is one
+    whose adapter reported no version (``""``): unknown reads as below the floor.
+    ``None`` means the caller has no handshake to read it from. Blocking: it runs
     inside ``project_mcp_holds.hold_session_params``'s thread, so a session on another
     backend never reaches it.
     """

@@ -653,7 +653,7 @@ async def load_session(
         from kiro_crew.agent_sdk.project_mcp_holds import hold_session_params
 
         load_params = await hold_session_params(
-            self.acp_backend, active_agent, load_params, agent_version=self._agent_version or None
+            self.acp_backend, active_agent, load_params, agent_version=self._agent_version
         )
     # What this load applies, taken before the park and the web entries below, on a
     # host that re-injects: the re-inject compares it with what the resident session

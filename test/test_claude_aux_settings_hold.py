@@ -92,9 +92,27 @@ def test_an_envelope_that_names_its_sources_or_holds_nothing_is_unchanged(held, 
     assert aux_claude_settings("kas", {"cwd": held}) == {"cwd": held}
 
 
-def test_an_old_adapter_refuses_a_held_folder_s_bare_request(held):
+@pytest.mark.parametrize("version", ["0.80.0", ""])
+def test_an_old_or_unversioned_adapter_refuses_a_held_folder_s_bare_request(held, version):
     with pytest.raises(ClaudeAuxSettingsUnroutable):
-        aux_claude_settings("claude", {"cwd": held}, agent_version="0.80.0")
+        aux_claude_settings("claude", {"cwd": held}, agent_version=version)
+
+
+@pytest.mark.asyncio
+async def test_the_runtime_probe_refuses_a_held_folder_on_an_unversioned_adapter(monkeypatch, held):
+    # An adapter whose initialize named no version is not trusted to leave the
+    # held tier out, so the probe sends nothing.
+    runtime, _, _ = _make_runtime()
+    monkeypatch.setattr(runtime, "_acp_backend", "claude")
+    monkeypatch.setattr(runtime, "_agent", "worker")
+    monkeypatch.setattr(runtime, "_agent_version", "")
+    monkeypatch.setattr(runtime, "_session_work_dir", AsyncMock(return_value=held))
+    send = AsyncMock(return_value={"models": {"availableModels": [{"modelId": "auto"}]}})
+    monkeypatch.setattr(runtime, "_send_and_await", send)
+
+    await runtime.probe_advertised_models()
+
+    assert not any(c.args[0] == "session/new" for c in send.call_args_list)
 
 
 @pytest.mark.asyncio

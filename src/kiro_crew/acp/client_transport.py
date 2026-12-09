@@ -305,7 +305,7 @@ async def _send_request(
             self.backend,
             self._agent,
             params,
-            agent_version=getattr(self, "_agent_version", None) or None,
+            agent_version=getattr(self, "_agent_version", None),
         )
     projection = getattr(self, "_native_skill_projection", None)
     if projection is not None:
