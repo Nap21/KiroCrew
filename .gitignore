@@ -1,6 +1,7 @@
 *~
 *#
 *.swp
+*.part
 *.log
 
 *.DS_Store
