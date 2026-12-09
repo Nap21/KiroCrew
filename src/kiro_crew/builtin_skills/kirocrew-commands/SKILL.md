@@ -109,6 +109,11 @@ url, scenarios).
 | `kirocrew token` | Print a dashboard URL with auth token (TTL: 20h) |
 | `kirocrew token --ttl 1h` | Token with custom TTL (e.g. 1h, 30m) |
 | `kirocrew logout` | Revoke all active dashboard sessions |
+| `kirocrew grants` | Answer an app's request to use this Kiro Crew, from a terminal (the machine owner only) |
+| `kirocrew grants requests` | List the grant requests that wait for an answer (`--json` for JSON) |
+| `kirocrew grants show REQUEST_ID` | Show one grant request: who asks, and for what |
+| `kirocrew grants approve REQUEST_ID` | Approve one request; asks you to type the code the app shows, in an interactive terminal. Flags: `--scope SCOPE` (repeatable; with none, every scope the app asked for except `bots:chat`), `--bot BOT` (repeatable; default none), `--entitlement NAME` (repeatable; default none), `--memory read\|read_write\|none` (default `read`), `--no-chat-titles`. An agent's shell is refused this command and its `--help`, so tell the user the exact command to run in their own terminal |
+| `kirocrew grants deny REQUEST_ID` | Deny one request (`--yes` skips the confirmation prompt) |
 | `kirocrew desktop tunnel --host HOST` | Keep the desktop app's SSH forward to a remote crew alive (client-only mode); `--local-port` is the loopback port the app connects to, `--remote-port` the one the crew listens on over there |
 | `kirocrew manifest` | Generate Slack app manifest with your alias |
 | `kirocrew manifest --url` | Print one-click Slack app creation URL |
