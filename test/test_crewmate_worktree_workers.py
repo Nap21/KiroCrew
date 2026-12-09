@@ -532,7 +532,9 @@ class _MetaLog:
     def update_metadata(self, key, fields) -> None:
         self.meta.setdefault(key, {}).update(fields)
 
-    def update_metadata_if(self, key, fields, guard) -> bool:
+    def update_metadata_if(self, key, fields, guard, *, require_existing=False) -> bool:
+        if require_existing and key not in self.meta:
+            return False  # the real log refuses a deleted transcript rather than recreate it
         current = self.meta.setdefault(key, {})
         if not guard(dict(current)):
             return False
@@ -1438,7 +1440,7 @@ class _KeyedLog:
     def get_metadata(self, key: str) -> dict:
         return dict(self.meta.get(key, {}))
 
-    def update_metadata_if(self, key: str, fields: dict, guard) -> bool:
+    def update_metadata_if(self, key: str, fields: dict, guard, **_kw) -> bool:
         if not guard(self.get_metadata(key)):
             return False
         self.meta.setdefault(key, {}).update(fields)
