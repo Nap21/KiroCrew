@@ -77,6 +77,7 @@ import { renderUserContent } from './ChatPageMessageContent'
 import { fmtMessageTimeFull } from './messageTime'
 import type { ChatMessage } from '../../types'
 import { isToolCallRow } from '../../lib/toolRowContract'
+import { isTurnBoundaryUser } from '../../store/chat/thinking'
 
 /** `withTimeBreak`'s shape for a surface that draws no time line. */
 const keepNode = (_m: ChatMessage, _ctx: MessageRenderContext, node: React.ReactNode): React.ReactNode => node
@@ -449,6 +450,16 @@ function lastErrorIndex(messages: readonly ChatMessage[]): number {
   return -1
 }
 
+/** True when no user row after `index` starts a new turn, so the row belongs
+ *  to the transcript's last turn. A turn's reasoning bursts render as one block
+ *  (TurnBlock's merge), so while that turn runs its block can still grow. */
+function inLastTurn(messages: readonly ChatMessage[], index: number): boolean {
+  for (let i = index + 1; i < messages.length; i++) {
+    if (isTurnBoundaryUser(messages[i])) return false
+  }
+  return true
+}
+
 export function createTranscriptRenderers(
   o: TranscriptRendererOptions,
 ): readonly MessageRenderer[] {
@@ -681,7 +692,7 @@ export function createTranscriptRenderers(
       // reasoning predicate (see groupDisplayItems.ts) so this surface can
       // never drift from ChatPage's renderer or the gate→fold pipeline.
       roles: [...REASONING_ROLES],
-      render: (m, ctx) => (hasReasoningContent(m) ? ctx.row(<ThinkingBlock content={m.content} disclosureKey={ctx.key} />) : null),
+      render: (m, ctx) => (hasReasoningContent(m) ? ctx.row(<ThinkingBlock content={m.content} disclosureKey={ctx.key} live={ctx.running && inLastTurn(ctx.messages, ctx.index)} />) : null),
     },
     {
       // Same card and the same record check as the default (lib/fileRecord.ts);
