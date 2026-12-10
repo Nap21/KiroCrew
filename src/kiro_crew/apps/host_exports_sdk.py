@@ -16,8 +16,10 @@ data folder, each a declared permission shown at install (``permissions.hostData
   (``crew/``), and with ``cli=True`` kiro-cli's own session files (``cli/``). Each file is
   read through a descriptor-pinned, no-follow walk (a link, a hard link, a FIFO, a file
   past :data:`MAX_FILE_BYTES` when inspected or when read, and a folder that cannot be
-  opened or listed are left out and counted), must be UTF-8 text, and is redacted before it
-  is archived; a member name the redactor would change is left out. The pictures a session
+  opened or listed are left out and counted), must be text the redactor reads (strict UTF-8
+  holding no NUL outside a raster image's bytes, so UTF-16 or UTF-32 text is left out and
+  counted, :func:`_redacted_text`), and is redacted before it is archived; a member name the
+  redactor would change is left out. The pictures a session
   keeps beside its transcript (``sessions/<stem>.attachments/``,
   ``chat_attachments.attachments_dir``) are not walked as text: every entry of such a
   folder is left out and counted, unless ``export.sessions.attachments`` carries it.
@@ -25,8 +27,8 @@ data folder, each a declared permission shown at install (``permissions.hostData
   tables, table-scoped and redacted, under core's own credential-read audit
   (``apps/host_export_conversations.py``).
 * ``export.sessions.attachments``: ``sessions(attachments=True)`` adds those pictures. A
-  file among them that decodes as UTF-8 (an SVG, or text under a picture's name) is text,
-  and is redacted like a transcript; one that does not goes byte for byte only when its
+  file among them that is text by that same rule (an SVG, or text under a picture's name)
+  is redacted like a transcript; one that is not goes byte for byte only when its
   leading bytes are a raster image's (``messaging.raster.sniff_raster_mime``: PNG, JPEG,
   GIF, WebP, BMP), since no text redactor can read an image, and anything else (UTF-16
   text, bytes of no image format) is not an image and is left out and counted. A raster
@@ -142,9 +144,18 @@ def _refusal_text(exc: BaseException) -> str:
 
 
 def _redacted_text(raw: bytes) -> bytes | None:
-    """*raw* redacted for the app when it is UTF-8 text; ``None`` when it is not text."""
-    from kiro_crew.apps.app_redaction import redacted_for_app  # noqa: PLC0415
+    """*raw* redacted for the app when it is text the redactor reads; ``None`` when it is not.
 
+    Text is strict UTF-8 with no NUL outside a raster image's bytes (``messaging.raster``,
+    the repository's one signature table). UTF-16 or UTF-32 text with no byte order mark
+    decodes as UTF-8 around its NULs, yet no redactor reads a credential spread across
+    them, so it is not text. Every reader here asks this one question.
+    """
+    from kiro_crew.apps.app_redaction import redacted_for_app  # noqa: PLC0415
+    from kiro_crew.messaging.raster import SNIFF_BYTES, sniff_raster_mime  # noqa: PLC0415
+
+    if b"\x00" in raw and sniff_raster_mime(raw[:SNIFF_BYTES]) is None:
+        return None
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -267,8 +278,7 @@ def _add_attachment(tar: tarfile.TarFile, fd: int, arcname: str, counts: _Counts
         counts.left_out += 1
         return
     raster = sniff_raster_mime(raw[:SNIFF_BYTES]) is not None
-    # UTF-16 or UTF-32 text decodes as UTF-8 around its NULs, yet no redactor reads it.
-    text = None if b"\x00" in raw and not raster else _redacted_text(raw)
+    text = _redacted_text(raw)
     if text is None and not raster:
         # Not an image: neither text a redactor reads nor a raster format.
         counts.left_out += 1
